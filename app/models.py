@@ -401,6 +401,9 @@ class Project(Base):
     target_completion_date = Column(DateTime)
     notes = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # The client's purchase order for this project (its files are ClientPoFile rows)
+    client_po_number = Column(String(80))
+    client_po_date = Column(DateTime)
 
     customer = relationship("Customer", back_populates="projects")
     quotations = relationship("Quotation", back_populates="project")
@@ -620,3 +623,17 @@ class AppSetting(Base):
     key = Column(String(64), primary_key=True)
     value = Column(Text)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ClientPoFile(Base):
+    """A file of the client's purchase order (PDF or picture), kept outside the
+    public static folder: it is only served to a signed-in user."""
+    __tablename__ = "client_po_files"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename = Column(String(255), nullable=False)  # as uploaded
+    path = Column(String(500), nullable=False)       # on disk, under private_uploads/
+    size = Column(Integer)
+    uploaded_by = Column(String(80))
+    uploaded_at = Column(DateTime, default=datetime.utcnow)

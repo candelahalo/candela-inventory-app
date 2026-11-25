@@ -196,7 +196,81 @@ function setTab(t) {
 }
 
 // ---------- list ----------
-async function loadOrders() { ordersCache = await api('/orders/'); renderOrders(); }
+async function loadOrders() {
+  [ordersCache, poCache] = await Promise.all([api('/orders/'), api('/orders/client-po/all').catch(() => ({}))]);
+  renderOrders();
+}
+
+// ---------- the client's PO, kept with the project ----------
+let poCache = {}, poOpen = null;
+function poStrip(k) {
+  const po = poCache[k];
+  const files = po ? po.files : [];
+  const has = po && (po.number || po.date || files.length);
+  const chips = files.map(f => `<a href="#" class="po-file" onclick="poView(${f.id}); return false;" title="Open ${esc(f.filename)}">📎 ${esc(f.filename)}</a>`).join('');
+  return `<div class="po-client${has ? '' : ' empty'}">
+    <span class="po-client-lbl">Client PO</span>
+    ${has ? `${po.number ? `<strong class="mono">${esc(po.number)}</strong>` : '<span class="muted">no number</span>'}${po.date ? ` <span class="muted">· ${fmtDate(po.date)}</span>` : ''} ${chips}`
+          : '<span class="muted">not attached yet</span>'}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="poEdit(${k})">${has ? 'Edit / add file' : '+ Attach client PO'}</button>
+  </div>
+  <div class="po-ed" id="po-ed-${k}"${poOpen === k ? '' : ' hidden'}>${poOpen === k ? poEditor(k) : ''}</div>`;
+}
+function poEditor(k) {
+  const po = poCache[k] || { number: '', date: null, files: [] };
+  return `<div class="po-ed-row">
+      <div class="field"><label>Client PO number</label><input id="po-num-${k}" value="${esc(po.number || '')}" placeholder="e.g. PO-4500123"></div>
+      <div class="field"><label>PO date</label><input type="date" id="po-date-${k}" value="${po.date || ''}"></div>
+      <div class="po-drop" id="po-drop-${k}" onclick="document.getElementById('po-file-${k}').click()" title="Click, or drop a PDF / picture here">+ Add PO file <span class="muted">(PDF, JPG, PNG — click or drop)</span></div>
+      <input type="file" id="po-file-${k}" accept="application/pdf,image/jpeg,image/png" multiple hidden onchange="poUpload(${k}, [...this.files]); this.value='';">
+    </div>
+    <div class="po-ed-files">${po.files.map(f => `<span class="po-file-row"><a href="#" onclick="poView(${f.id}); return false;">📎 ${esc(f.filename)}</a>
+      <span class="muted">${f.size ? (f.size / 1024 < 1024 ? Math.round(f.size / 1024) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB') : ''}</span>
+      <button type="button" class="remove-line" title="Remove this file" onclick="poDelete(${k}, ${f.id}, '${esc(f.filename).replace(/'/g, '&#39;')}')">×</button></span>`).join('') || '<span class="muted">No file yet.</span>'}</div>
+    <div class="po-ed-actions"><button type="button" class="btn btn-sm" onclick="poSave(${k})">Save</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="poEdit(null)">Close</button></div>`;
+}
+function poRefresh(k) {
+  const el = document.getElementById('po-strip-' + k);
+  if (el) { el.innerHTML = poStrip(k); poWireDrop(k); }
+}
+function poWireDrop(k) {
+  const d = document.getElementById('po-drop-' + k);
+  if (!d) return;
+  d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('drop'); });
+  d.addEventListener('dragleave', () => d.classList.remove('drop'));
+  d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('drop'); poUpload(k, [...e.dataTransfer.files]); });
+}
+function poEdit(k) { const was = poOpen; poOpen = k; if (was !== null) poRefresh(was); if (k !== null) poRefresh(k); }
+async function poSave(k) {
+  try {
+    poCache[k] = await api('/orders/client-po/' + k, { method: 'PUT', body: JSON.stringify({
+      number: document.getElementById('po-num-' + k).value, date: document.getElementById('po-date-' + k).value || null }) });
+    toast('Client PO saved'); poOpen = null; poRefresh(k);
+  } catch (err) { toast(err.message, true); }
+}
+async function poUpload(k, files) {
+  for (const f of files) {
+    const fd = new FormData(); fd.append('file', f, f.name);
+    toast('Attaching ' + f.name + '…');
+    const res = await fetch('/orders/client-po/' + k + '/files', { method: 'POST', headers: authHeaders(), body: fd });
+    if (res.status === 401) { signOut(); return; }
+    if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail || d; } catch (e) {} toast(d, true); continue; }
+    poCache[k] = await res.json();
+  }
+  // keep what was typed in the boxes
+  const num = document.getElementById('po-num-' + k), dt = document.getElementById('po-date-' + k);
+  const typed = num ? [num.value, dt.value] : null;
+  poRefresh(k);
+  if (typed) { document.getElementById('po-num-' + k).value = typed[0]; document.getElementById('po-date-' + k).value = typed[1]; }
+  toast('PO file attached');
+}
+async function poDelete(k, id, name) {
+  if (!confirm('Remove ' + name + ' from the client PO?')) return;
+  try { poCache[k] = await api('/orders/client-po/files/' + id, { method: 'DELETE' }); poRefresh(k); toast('File removed'); }
+  catch (err) { toast(err.message, true); }
+}
+function poView(id) { withDownloadToken('preview', t => `/orders/client-po/files/${id}?token=${t}`); }
 
 function renderOrders() {
   document.getElementById('status-tabs').innerHTML = TABS.map(([key, label, fn]) => {
@@ -238,8 +312,10 @@ function renderOrders() {
       <div class="po-group-head"><div>${k === 0 ? `<span class="po-group-title">${title}</span>` : title}</div>
         <div class="po-group-meta">${list.length} order${list.length === 1 ? '' : 's'}${late ? ` · <span class="overdue-text">${late} late</span>` : ''} · ${value}
         ${k ? `<a class="btn btn-ghost btn-sm" href="/orders?new=1&project=${k}">+ Order</a>` : ''}</div></div>
+      ${k ? `<div id="po-strip-${k}">${poStrip(k)}</div>` : ''}
       <div id="og-${k}"></div></div>`;
   }).join('');
+  if (poOpen !== null) poWireDrop(poOpen);
   keys.forEach(k => DataTable.render({
     containerId: 'og-' + k,
     storageKey: 'orders-group-' + k,

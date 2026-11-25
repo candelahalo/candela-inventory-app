@@ -432,3 +432,138 @@ def delete_order(order_id: int, db: Session = Depends(get_db),
     db.delete(po)
     db.commit()
     return None
+
+
+# ---------- The client's purchase order, kept with the project ----------
+# Files live in private_uploads/client_po/<project id>/ - outside app/static, so
+# they are never public; they are opened with a download token.
+import os
+import uuid
+from pathlib import Path
+
+from fastapi import File, Query, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+CLIENT_PO_DIR = Path("private_uploads/client_po")
+CLIENT_PO_TYPES = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+CLIENT_PO_MAX = 20 * 1024 * 1024
+
+download_router = APIRouter(prefix="/orders", tags=["Supplier orders (download)"])
+
+
+def _po_info(p, files):
+    return {"project_id": p.id, "number": p.client_po_number or "",
+            "date": p.client_po_date.date().isoformat() if p.client_po_date else None,
+            "files": [{"id": f.id, "filename": f.filename, "size": f.size,
+                       "uploaded_at": f.uploaded_at.isoformat() if f.uploaded_at else None} for f in files]}
+
+
+def _project(db, project_id):
+    p = db.get(models.Project, project_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return p
+
+
+@router.get("/client-po/all")
+def client_pos(db: Session = Depends(get_db)):
+    """The client PO of every project that has one: {project_id: {number, date, files}}."""
+    files = {}
+    for f in db.query(models.ClientPoFile).order_by(models.ClientPoFile.id).all():
+        files.setdefault(f.project_id, []).append(f)
+    out = {}
+    for p in db.query(models.Project).filter(
+            (models.Project.client_po_number.isnot(None)) | (models.Project.client_po_date.isnot(None))
+            | (models.Project.id.in_(list(files) or [0]))).all():
+        if p.client_po_number or p.client_po_date or files.get(p.id):
+            out[p.id] = _po_info(p, files.get(p.id, []))
+    return out
+
+
+@router.get("/client-po/{project_id}")
+def client_po(project_id: int, db: Session = Depends(get_db)):
+    p = _project(db, project_id)
+    files = db.query(models.ClientPoFile).filter_by(project_id=p.id).order_by(models.ClientPoFile.id).all()
+    return _po_info(p, files)
+
+
+class ClientPoIn(BaseModel):
+    number: str = ""
+    date: Optional[str] = None
+
+
+@router.put("/client-po/{project_id}")
+def save_client_po(project_id: int, payload: ClientPoIn, db: Session = Depends(get_db),
+                   current: models.User = Depends(auth.get_current_user)):
+    p = _project(db, project_id)
+    p.client_po_number = " ".join((payload.number or "").split())[:80] or None
+    try:
+        p.client_po_date = datetime.fromisoformat(payload.date[:10]) if payload.date else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Date must be YYYY-MM-DD")
+    log_activity(db, current.username, "project", p.id, f"{p.project_number} — {p.name}", "updated",
+                 f"client PO {p.client_po_number or '(no number)'}")
+    db.commit()
+    return client_po(project_id, db)
+
+
+@router.post("/client-po/{project_id}/files")
+def add_client_po_file(project_id: int, file: UploadFile = File(...), db: Session = Depends(get_db),
+                       current: models.User = Depends(auth.get_current_user)):
+    p = _project(db, project_id)
+    name = os.path.basename(file.filename or "client-po.pdf").strip() or "client-po.pdf"
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in CLIENT_PO_TYPES:
+        raise HTTPException(status_code=400, detail="Attach a PDF, JPG or PNG")
+    data = file.file.read(CLIENT_PO_MAX + 1)
+    if len(data) > CLIENT_PO_MAX:
+        raise HTTPException(status_code=413, detail="That file is over 20 MB")
+    if not data:
+        raise HTTPException(status_code=400, detail="That file is empty")
+    head = data[:8]
+    ok = (ext == ".pdf" and head.startswith(b"%PDF")) or (ext in (".jpg", ".jpeg") and head[:3] == b"\xff\xd8\xff") \
+        or (ext == ".png" and head == b"\x89PNG\r\n\x1a\n")
+    if not ok:
+        raise HTTPException(status_code=400, detail="That file isn't a real PDF / JPG / PNG")
+    folder = CLIENT_PO_DIR / str(p.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid.uuid4().hex[:12]}{ext}"
+    path.write_bytes(data)
+    f = models.ClientPoFile(project_id=p.id, filename=name[:255], path=str(path), size=len(data),
+                            uploaded_by=current.username)
+    db.add(f)
+    log_activity(db, current.username, "project", p.id, f"{p.project_number} — {p.name}", "updated",
+                 f"client PO file attached: {name}")
+    db.commit()
+    return client_po(project_id, db)
+
+
+@router.delete("/client-po/files/{file_id}")
+def delete_client_po_file(file_id: int, db: Session = Depends(get_db),
+                          current: models.User = Depends(auth.get_current_user)):
+    f = db.get(models.ClientPoFile, file_id)
+    if not f:
+        raise HTTPException(status_code=404, detail="File not found")
+    p = _project(db, f.project_id)
+    try:
+        os.remove(f.path)
+    except OSError:
+        pass
+    log_activity(db, current.username, "project", p.id, f"{p.project_number} — {p.name}", "updated",
+                 f"client PO file removed: {f.filename}")
+    db.delete(f)
+    db.commit()
+    return client_po(p.id, db)
+
+
+@download_router.get("/client-po/files/{file_id}")
+def open_client_po_file(file_id: int, token: str = Query(...), db: Session = Depends(get_db)):
+    """Open a client PO file in the browser (signed-in users only, via a download token)."""
+    auth.get_download_user_from_token(token, db)
+    f = db.get(models.ClientPoFile, file_id)
+    if not f or not os.path.exists(f.path):
+        raise HTTPException(status_code=404, detail="File not found")
+    ext = os.path.splitext(f.path)[1].lower()
+    return FileResponse(f.path, media_type=CLIENT_PO_TYPES.get(ext, "application/octet-stream"),
+                        filename=f.filename, content_disposition_type="inline")

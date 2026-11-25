@@ -7,3 +7,6 @@ __pycache__/
 
 # User-uploaded files - must never be touched by deploys
 app/static/uploads/
+
+# Client purchase orders - private, never served as static files
+private_uploads/

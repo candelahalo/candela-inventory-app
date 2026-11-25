@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
@@ -123,6 +124,12 @@ def delete_project(project_id: int, quotations: Optional[str] = None,
             q.project_id = None
     for m in list(project.stock_movements):
         m.project_id = None
+    for f in db.query(models.ClientPoFile).filter_by(project_id=project.id).all():  # the client PO files go too
+        try:
+            os.remove(f.path)
+        except OSError:
+            pass
+        db.delete(f)
 
     detail = None
     if linked:

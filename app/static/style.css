@@ -1358,3 +1358,20 @@ table.dt td.num, table.dt td.row-actions, table.dt td.td-check { max-width: none
   .sidebar { width: 236px; padding: 24px 16px; }
 }
 table.dt td .nowrap, table.dt td .mono { white-space: nowrap; }
+/* Orders: the client's PO under each project */
+.po-client { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; margin: 4px 0 10px; background: #FAF7EF;
+  border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.po-client.empty { background: #fff; border-style: dashed; }
+.po-client-lbl { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber-deep); }
+.po-client .btn { margin-left: auto; }
+.po-file { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: #fff;
+  color: var(--ink); font-size: 12.5px; text-decoration: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.po-file:hover { border-color: var(--amber); }
+.po-ed { border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin: -4px 0 12px; background: #fff; }
+.po-ed-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.po-ed-row .field { margin: 0; min-width: 180px; }
+.po-drop { flex: 1; min-width: 220px; border: 1.5px dashed var(--line); border-radius: 6px; padding: 10px 12px; cursor: pointer; font-size: 13px; text-align: center; }
+.po-drop:hover, .po-drop.drop { border-color: var(--amber); background: #FFFBF2; }
+.po-ed-files { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13px; }
+.po-file-row { display: flex; align-items: center; gap: 10px; }
+.po-ed-actions { display: flex; gap: 8px; }
