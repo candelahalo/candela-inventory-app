@@ -54,7 +54,7 @@ function short(v) {
 const sum = (t, keys, f) => keys.reduce((a, k) => a + (t[k] ? t[k][f] : 0), 0);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-let attention = [];
+let attention = [], notOrdered = [], listOpen = '';
 
 function renderHero(board) {
   const t = board.totals;
@@ -67,27 +67,37 @@ function renderHero(board) {
   set('h-done-n', plural(t.closed.count, 'project'));
 }
 
-function renderPulse(awaiting, lowStock, att) {
-  attention = att.items;
+function renderPulse(awaiting, lowStock, att, no) {
+  attention = att.items; notOrdered = no;
+  const noQty = no.reduce((a, n) => a + n.missing_qty, 0);
   const urgent = att.items.filter(i => i.priority === 1).length;
   const chips = [
     { n: awaiting, label: 'awaiting client', href: '/quotations#sent', cls: 'blue' },
-    { n: att.total, label: 'to act on', toggle: true, cls: urgent ? 'red' : 'amber' },
+    { n: att.total, label: 'to act on', toggle: 'act', cls: urgent ? 'red' : 'amber' },
+    { n: no.length, label: no.length === 1 ? 'quote not fully ordered' : 'quotes not fully ordered', toggle: 'no', cls: no.length ? 'red' : 'grey',
+      title: `${noQty} pcs on accepted quotations not ordered from suppliers yet` },
     { n: lowStock, label: 'low stock', href: '/stock', cls: lowStock ? 'red' : 'grey' },
   ];
   document.getElementById('pulse').innerHTML = chips.map(c => c.toggle
-    ? `<button type="button" class="chip ${c.cls} ${c.n ? '' : 'zero'}" onclick="toggleList()" ${c.n ? '' : 'disabled'}>
+    ? `<button type="button" class="chip ${c.cls} ${c.n ? '' : 'zero'}" onclick="toggleList('${c.toggle}')" ${c.n ? '' : 'disabled'} title="${c.title || ''}">
          <span class="chip-n">${c.n}</span><span class="chip-l">${c.label}</span>${c.n ? '<span class="chip-caret">▾</span>' : ''}</button>`
     : `<a class="chip ${c.cls} ${c.n ? '' : 'zero'}" href="${c.href}"><span class="chip-n">${c.n}</span><span class="chip-l">${c.label}</span></a>`
   ).join('');
 }
 
-function toggleList() {
+function toggleList(which) {
   const el = document.getElementById('pulse-list');
-  if (el.classList.toggle('open')) {
-    el.innerHTML = attention.map(i => `
+  const open = listOpen !== which;
+  listOpen = open ? which : '';
+  el.classList.toggle('open', open);
+  if (!open) return;
+  el.innerHTML = which === 'no'
+    ? notOrdered.map(n => `
+      <a class="pl-item" href="/orders?notordered=1"><span class="pl-dot red"></span>
+        <span><strong>${n.lines.length} item${n.lines.length === 1 ? '' : 's'} not ordered</strong> (${n.missing_qty} pcs) · ${esc(n.quote_number)}${n.project_name ? ' · ' + esc(n.project_name) : (n.customer ? ' · ' + esc(n.customer) : '')}</span></a>`).join('')
+      + `<a class="pl-item pl-more" href="/orders?notordered=1">Open in Orders →</a>`
+    : attention.map(i => `
       <a class="pl-item" href="${i.href}"><span class="pl-dot ${i.kind}"></span>${esc(i.title)}</a>`).join('');
-  }
 }
 
 // Stages each division goes through
@@ -131,11 +141,12 @@ function renderFlows(board) {
 
 (async () => {
   try {
-    const [board, quotations, lowStock, att] = await Promise.all([
+    const [board, quotations, lowStock, att, no] = await Promise.all([
       api('/projects/board/summary'), api('/quotations/'), api('/stock/low-stock'), api('/projects/board/attention'),
+      api('/orders/not-ordered').catch(() => []),
     ]);
     renderHero(board);
-    renderPulse(quotations.filter(q => q.status === 'sent').length, lowStock.length, att);
+    renderPulse(quotations.filter(q => q.status === 'sent').length, lowStock.length, att, no);
     renderFlows(board);
   } catch (e) {
     toast('Could not load dashboard: ' + e.message, true);

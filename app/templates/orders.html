@@ -105,7 +105,15 @@
   </form>
 </div>
 
-<div class="tabs" id="status-tabs" role="tablist"></div>
+<div id="no-panel"></div>
+<div class="tabs-row">
+  <div class="tabs" id="status-tabs" role="tablist"></div>
+  <div class="seg" id="group-by" role="group" aria-label="Group orders by">
+    <span class="seg-lbl">Group by</span>
+    <button type="button" data-g="project" onclick="setGroupBy('project')">Project</button>
+    <button type="button" data-g="quotation" onclick="setGroupBy('quotation')">Quotation</button>
+  </div>
+</div>
 <div id="orders-groups"></div>
 
 <!-- Receive / deliver goods (one dialog, two modes) -->
@@ -129,6 +137,7 @@
     <h2 id="fq-title">Orders from a quotation</h2>
     <p class="modal-sub">Makes one draft order per supplier (by brand) with every line of the quotation, quantities as quoted (spares included). Check each one, add costs and dates, then mark it ordered.</p>
     <div class="field"><label>Quotation</label><select id="fq-quote"></select></div>
+    <label class="inline-check" id="fq-miss-wrap" hidden style="margin-top:12px;font-size:13.5px;color:var(--ink);"><input type="checkbox" id="fq-miss" checked> Only the items not ordered yet</label>
     <p class="muted-note" id="fq-note" style="margin:10px 0 0;"></p>
     <div class="modal-foot">
       <button type="button" class="btn btn-ghost" onclick="closeFromQuote()">Cancel</button>
@@ -197,8 +206,63 @@ function setTab(t) {
 
 // ---------- list ----------
 async function loadOrders() {
-  [ordersCache, poCache] = await Promise.all([api('/orders/'), api('/orders/client-po/all').catch(() => ({}))]);
+  let quotes;
+  [ordersCache, poCache, notOrdered, quotes] = await Promise.all([api('/orders/'), api('/orders/client-po/all').catch(() => ({})),
+    api('/orders/not-ordered').catch(() => []), api('/quotations/').catch(() => [])]);
+  quotesById = Object.fromEntries(quotes.map(q => [q.id, q]));
+  if (!customersById) customersById = Object.fromEntries((await api('/customers/').catch(() => [])).map(c => [c.id, c]));
+  quotes.forEach(q => { const c = customersById[q.customer_id]; q.customer_name = c ? (c.company || c.name) : ''; });
   renderOrders();
+}
+
+// ---------- items on accepted quotations nobody has ordered yet ----------
+let notOrdered = [], quotesById = {}, customersById = null, noOpen = new URLSearchParams(location.search).has('notordered'), noShown = new Set();
+let groupBy = (() => { try { return localStorage.getItem('orders-groupby') || 'project'; } catch (e) { return 'project'; } })();
+function setGroupBy(g) { groupBy = g; try { localStorage.setItem('orders-groupby', g); } catch (e) {} renderOrders(); }
+const pcs = n => `${n} pc${n === 1 ? '' : 's'}`;
+function noLines(n) {
+  return `<table class="no-lines"><thead><tr><th>Item</th><th class="num">Quoted</th><th class="num">Ordered</th><th class="num">From stock</th><th class="num">Not ordered</th></tr></thead><tbody>
+    ${n.lines.map(l => `<tr><td>${l.type_code ? `<span class="mono muted">${esc(l.type_code)}</span> ` : ''}${esc(l.text)}</td>
+      <td class="num">${l.needed}</td><td class="num">${l.ordered || '—'}</td><td class="num">${l.issued || '—'}</td><td class="num"><strong class="overdue-text">${l.missing}</strong></td></tr>`).join('')}
+  </tbody></table>`;
+}
+function noRow(n, withProject, bare) {
+  const open = noShown.has(n.quotation_id);
+  return `<div class="no-q">
+    <div class="no-q-head">
+      <span class="no-warn">⚠</span>
+      <span><strong>${n.lines.length} item${n.lines.length === 1 ? '' : 's'} not ordered</strong> <span class="muted">(${pcs(n.missing_qty)})</span>
+        ${bare ? '' : `· <a href="/quotations?edit=${n.quotation_id}" class="mono">${esc(n.quote_number)}</a>${n.customer ? ` <span class="muted">· ${esc(n.customer)}</span>` : ''}`}
+        ${withProject && n.project_id ? ` · <a href="/projects/view/${n.project_id}">${esc(n.project_name || '')}</a> <span class="mono muted">${esc(n.project_number || '')}</span>` : ''}</span>
+      <span class="no-acts">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="noToggle(${n.quotation_id})">${open ? 'Hide' : 'Show'} items</button>
+        <button type="button" class="btn btn-sm" onclick="orderMissing(${n.quotation_id})">Order these</button>
+      </span>
+    </div>
+    ${open ? noLines(n) : ''}
+  </div>`;
+}
+function noToggle(qid) { noShown.has(qid) ? noShown.delete(qid) : noShown.add(qid); renderOrders(); }
+function renderNotOrdered() {
+  const el = document.getElementById('no-panel');
+  if (!notOrdered.length) { el.innerHTML = ''; return; }
+  const total = notOrdered.reduce((a, n) => a + n.missing_qty, 0);
+  el.innerHTML = `<div class="no-banner${noOpen ? ' open' : ''}">
+    <button type="button" class="no-banner-head" onclick="noOpen = !noOpen; renderOrders();" aria-expanded="${noOpen}">
+      <span class="no-warn">⚠</span> <strong>${notOrdered.length} accepted quotation${notOrdered.length === 1 ? '' : 's'}</strong>&nbsp;with items not ordered yet
+      <span class="muted">· ${pcs(total)}</span><span class="chip-caret">${noOpen ? '▴' : '▾'}</span></button>
+    ${noOpen ? `<div class="no-banner-body">${notOrdered.map(n => noRow(n, true)).join('')}</div>` : ''}
+  </div>`;
+}
+async function orderMissing(qid) {
+  try {
+    const made = await api(`/orders/from-quotation/${qid}?missing=1`, { method: 'POST' });
+    toast(`${made.length} draft order${made.length === 1 ? '' : 's'} made for the items not ordered: ${made.map(o => o.supplier).join(', ')}`);
+    noShown.delete(qid);
+    setTab('draft');
+    await loadOrders();
+    if (made.length) openOrderById(made[0].id);
+  } catch (err) { toast(err.message, true); }
 }
 
 // ---------- the client's PO, kept with the project ----------
@@ -280,10 +344,17 @@ function renderOrders() {
     return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}" data-tab="${key}"
       onclick="setTab('${key}')">${label} <span class="tab-count${key === 'late' ? ' warn' : ''}">${n}</span></button>`;
   }).join('');
+  renderNotOrdered();
+  document.querySelectorAll('#group-by button').forEach(b => b.classList.toggle('on', b.dataset.g === groupBy));
   const fn = (TABS.find(t => t[0] === activeTab) || TABS[0])[2];
   const rows = ordersCache.filter(fn);
   const wrap = document.getElementById('orders-groups');
-  if (!rows.length) {
+  const byQuote = groupBy === 'quotation';
+  const gkey = o => (byQuote ? o.quotation_id : o.project_id) || 0;
+  const nkey = n => (byQuote ? n.quotation_id : n.project_id) || 0;
+  // On "All", jobs with nothing ordered yet get a section too
+  const extra = activeTab === 'all' ? [...new Set(notOrdered.map(nkey))].filter(k => k && !rows.some(o => gkey(o) === k)) : [];
+  if (!rows.length && !extra.length) {
     wrap.innerHTML = `<div class="panel"><p class="muted" style="margin:0;">${ordersCache.length ? 'No orders here.'
       : 'No supplier orders yet — use “+ From a quotation” or “+ New order”.'}</p></div>`;
     return;
@@ -291,32 +362,39 @@ function renderOrders() {
   // One section per project (newest project first), stock orders last
   const groups = new Map();
   rows.forEach(o => {
-    const k = o.project_id || 0;
+    const k = gkey(o);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(o);
   });
+  extra.forEach(k => groups.set(k, []));
   const keys = [...groups.keys()].sort((a, b) => (a === 0) - (b === 0) || b - a);
   wrap.innerHTML = keys.map(k => {
     const list = groups.get(k);
-    const p = projectsCache.find(x => x.id === k);
+    const qt = byQuote ? quotesById[k] : null;
+    const p = projectsCache.find(x => x.id === (byQuote ? (qt && qt.project_id) : k));
+    const nos = k ? notOrdered.filter(n => nkey(n) === k) : [];
     const late = list.filter(o => o.is_overdue).length;
     // Value per currency, e.g. "AED 39,388.00 + EUR 1,080.00"
     const byCur = {};
     list.forEach(o => { const c = (o.currency || 'AED').toUpperCase(); byCur[c] = (byCur[c] || 0) + o.total; });
     const value = Object.keys(byCur).sort((a, b) => (a === 'AED' ? -1 : b === 'AED' ? 1 : a.localeCompare(b)))
       .map(c => money(byCur[c], c)).join(' + ');
-    const title = k === 0 ? 'Stock orders (no project)'
-      : p ? `<a href="/projects/view/${p.id}" class="po-group-title">${esc(p.name)}</a> <span class="mono muted">${esc(p.project_number)}</span>`
-          : 'Project';
+    const projLink = p ? `<a href="/projects/view/${p.id}" class="po-group-title">${esc(p.name)}</a> <span class="mono muted">${esc(p.project_number)}</span>` : '';
+    const title = k === 0 ? `<span class="po-group-title">${byQuote ? 'Not from a quotation' : 'Stock orders (no project)'}</span>`
+      : byQuote ? `<a href="/quotations?edit=${k}" class="po-group-title mono">${esc(qt ? qt.quote_number : 'Quotation')}</a>`
+          + `${qt && qt.customer_name ? ` <span class="muted">· ${esc(qt.customer_name)}</span>` : ''}${projLink ? ' · ' + projLink : ''}`
+      : projLink || '<span class="po-group-title">Project</span>';
+    const addHref = byQuote ? (qt && qt.project_id ? `/orders?new=1&project=${qt.project_id}` : '') : `/orders?new=1&project=${k}`;
     return `<div class="panel po-group">
-      <div class="po-group-head"><div>${k === 0 ? `<span class="po-group-title">${title}</span>` : title}</div>
-        <div class="po-group-meta">${list.length} order${list.length === 1 ? '' : 's'}${late ? ` · <span class="overdue-text">${late} late</span>` : ''} · ${value}
-        ${k ? `<a class="btn btn-ghost btn-sm" href="/orders?new=1&project=${k}">+ Order</a>` : ''}</div></div>
-      ${k ? `<div id="po-strip-${k}">${poStrip(k)}</div>` : ''}
-      <div id="og-${k}"></div></div>`;
+      <div class="po-group-head"><div>${title}</div>
+        <div class="po-group-meta">${list.length ? `${list.length} order${list.length === 1 ? '' : 's'}${late ? ` · <span class="overdue-text">${late} late</span>` : ''} · ${value}` : '<span class="muted">nothing ordered yet</span>'}
+        ${k && addHref ? `<a class="btn btn-ghost btn-sm" href="${addHref}">+ Order</a>` : ''}</div></div>
+      ${k && !byQuote ? `<div id="po-strip-${k}">${poStrip(k)}</div>` : ''}
+      ${nos.map(n => noRow(n, false, byQuote)).join('')}
+      ${list.length ? `<div id="og-${k}"></div>` : ''}</div>`;
   }).join('');
   if (poOpen !== null) poWireDrop(poOpen);
-  keys.forEach(k => DataTable.render({
+  keys.filter(k => groups.get(k).length).forEach(k => DataTable.render({
     containerId: 'og-' + k,
     storageKey: 'orders-group-' + k,
     emptyMessage: 'No orders here.',
@@ -663,8 +741,11 @@ async function openFromQuote(preselect) {
 function updateFqNote() {
   const id = parseInt(document.getElementById('fq-quote').value);
   const existing = ordersCache.filter(o => o.quotation_id === id && o.status !== 'cancelled');
+  const no = notOrdered.find(n => n.quotation_id === id);
+  const anyOrdered = existing.length || (no && no.lines.some(l => l.ordered || l.issued));
+  document.getElementById('fq-miss-wrap').hidden = !anyOrdered;
   document.getElementById('fq-note').innerHTML = existing.length
-    ? `<span class="overdue-text">Already ordered from this quotation: ${existing.map(o => esc(o.po_number)).join(', ')}.</span> Creating again makes new orders.`
+    ? `<span class="overdue-text">Already ordered from this quotation: ${existing.map(o => esc(o.po_number)).join(', ')}.</span> ${no ? `${no.missing_qty} pcs still not ordered.` : 'Nothing left to order.'}`
     : '';
 }
 function closeFromQuote() { document.getElementById('fq-overlay').classList.remove('open'); }
@@ -673,7 +754,8 @@ document.getElementById('from-quote-btn').addEventListener('click', () => openFr
 document.getElementById('fq-save').addEventListener('click', async () => {
   const id = parseInt(document.getElementById('fq-quote').value);
   try {
-    const made = await api(`/orders/from-quotation/${id}`, { method: 'POST' });
+    const miss = !document.getElementById('fq-miss-wrap').hidden && document.getElementById('fq-miss').checked;
+    const made = await api(`/orders/from-quotation/${id}${miss ? '?missing=1' : ''}`, { method: 'POST' });
     closeFromQuote();
     toast(`${made.length} draft order${made.length === 1 ? '' : 's'} created: ${made.map(o => o.supplier).join(', ')}`);
     setTab('draft');

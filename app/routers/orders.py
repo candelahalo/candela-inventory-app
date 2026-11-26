@@ -192,7 +192,7 @@ def _order_price(it):
 
 
 @router.post("/from-quotation/{quotation_id}", response_model=List[schemas.PurchaseOrderOut], status_code=201)
-def orders_from_quotation(quotation_id: int, db: Session = Depends(get_db),
+def orders_from_quotation(quotation_id: int, missing: bool = False, db: Session = Depends(get_db),
                           current: models.User = Depends(auth.get_current_user)):
     """One draft order per supplier (and currency) with every line of the
     quotation, so the whole job can be ordered in one go. Quantities include
@@ -201,28 +201,117 @@ def orders_from_quotation(quotation_id: int, db: Session = Depends(get_db),
     quote = db.query(models.Quotation).get(quotation_id)
     if not quote:
         raise HTTPException(status_code=404, detail="Quotation not found")
+    # missing=1: only what isn't ordered yet (nor issued from stock), at the missing quantity
+    left = {k["key"]: k["missing"] for k in coverage(db, quote)} if missing else None
     groups = OrderedDict()
     for it in quote.items:
+        qty = it.quantity
+        if left is not None:
+            k = _cov_key(it)
+            qty = min(qty, left.get(k, 0))
+            if qty <= 0:
+                continue
+            left[k] -= qty
         currency, cost = _order_price(it)
-        groups.setdefault((_supplier_of(it), currency), []).append((it, cost))
+        groups.setdefault((_supplier_of(it), currency), []).append((it, cost, qty))
+    if not groups:
+        raise HTTPException(status_code=400, detail="Everything on this quotation is ordered already")
     created = []
     for (supplier, currency), lines in groups.items():
         po = models.PurchaseOrder(po_number=_next_po_number(db), supplier=supplier, status="draft",
                                   project_id=quote.project_id, quotation_id=quote.id, currency=currency,
                                   notes=f"From quotation {quote.quote_number}")
-        for it, cost in lines:
+        for it, cost, qty in lines:
             po.items.append(models.PurchaseOrderItem(
-                product_id=getattr(it, "product_id", None), description=_line_text(it), quantity=it.quantity,
+                product_id=getattr(it, "product_id", None), description=_line_text(it), quantity=qty,
                 unit_cost=cost, received_qty=0, delivered_qty=0))
         db.add(po)
         db.flush()
         log_activity(db, current.username, "order", po.id, _label(po), "created",
-                     f"from {quote.quote_number} · {len(lines)} line{'s' if len(lines) != 1 else ''}")
+                     f"from {quote.quote_number}{' (not ordered items)' if missing else ''} · {len(lines)} line{'s' if len(lines) != 1 else ''}")
         created.append(po)
     db.commit()
     for po in created:
         db.refresh(po)
     return created
+
+
+# ---------- what an accepted quotation still needs ordering ----------
+SERVICE_RE = re.compile(r"install|commission|testing|programming|labou?r|supervis|drawing|fee|transport|delivery charge|"
+                        r"freight|mobili[sz]ation|engineering|cad\b|site visit", re.I)
+
+
+def _cov_key(it):
+    return ("p", it.product_id) if it.product_id else ("t", _line_text(it).lower())
+
+
+def _is_service(it):
+    prod = getattr(it, "product", None)
+    if prod is not None:
+        return (prod.category or "") == "Testing & Commissioning"
+    return bool(SERVICE_RE.search(it.description or "")) or (it.unit or "").lower() in ("lot", "ls", "l.s", "job")
+
+
+def coverage(db, quote):
+    """Each thing a quotation needs, with how much is on supplier orders (not cancelled,
+    raised from this quotation or for its project) and how much went from stock to the
+    project; "missing" is what nobody has ordered yet. Service lines are left out."""
+    need = OrderedDict()
+    for it in quote.items:
+        if not it.quantity or _is_service(it):
+            continue
+        k = _cov_key(it)
+        row = need.setdefault(k, {"key": k, "product_id": it.product_id, "text": _line_text(it),
+                                  "type_code": it.type_code or "", "needed": 0, "ordered": 0, "issued": 0})
+        row["needed"] += it.quantity
+    if not need:
+        return []
+    orders = db.query(models.PurchaseOrder).filter(models.PurchaseOrder.status != "cancelled")
+    if quote.project_id:
+        orders = orders.filter((models.PurchaseOrder.quotation_id == quote.id)
+                               | (models.PurchaseOrder.project_id == quote.project_id))
+    else:
+        orders = orders.filter(models.PurchaseOrder.quotation_id == quote.id)
+    for po in orders.all():
+        for li in po.items:
+            k = ("p", li.product_id) if li.product_id else ("t", (li.description or "").lower())
+            if k in need:
+                need[k]["ordered"] += li.quantity or 0
+    if quote.project_id:
+        for m in db.query(models.StockMovement).filter(models.StockMovement.project_id == quote.project_id).all():
+            k = ("p", m.product_id)
+            if k in need:
+                if m.movement_type == models.MovementType.out:
+                    need[k]["issued"] += m.quantity
+                elif m.movement_type == models.MovementType.in_:
+                    need[k]["issued"] -= m.quantity
+    for r in need.values():
+        r["issued"] = max(0, r["issued"])
+        r["missing"] = max(0, r["needed"] - r["ordered"] - r["issued"])
+    return list(need.values())
+
+
+@router.get("/not-ordered")
+def not_ordered(db: Session = Depends(get_db)):
+    """Accepted quotations (of jobs still running) with lines nobody has ordered yet."""
+    out = []
+    done = {models.ProjectStatus.closed} | ({models.ProjectStatus.cancelled} if hasattr(models.ProjectStatus, "cancelled") else set())
+    quotes = db.query(models.Quotation).filter(models.Quotation.status == models.DocStatus.accepted).all()
+    for q in sorted(quotes, key=lambda x: (x.created_at, x.id), reverse=True):
+        p = q.project
+        if p is not None and p.status in done:
+            continue
+        rows = [r for r in coverage(db, q) if r["missing"] > 0]
+        if not rows:
+            continue
+        out.append({"quotation_id": q.id, "quote_number": q.quote_number,
+                    "customer": (q.customer.company or q.customer.name) if q.customer else "",
+                    "project_id": q.project_id, "project_number": p.project_number if p else None,
+                    "project_name": p.name if p else None,
+                    "lines": [{"text": r["text"], "type_code": r["type_code"], "needed": r["needed"],
+                               "ordered": r["ordered"], "issued": r["issued"], "missing": r["missing"]} for r in rows],
+                    "missing_qty": sum(r["missing"] for r in rows)})
+    return out
 
 
 # ---------- create / edit ----------

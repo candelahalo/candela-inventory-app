@@ -1375,3 +1375,29 @@ table.dt td .nowrap, table.dt td .mono { white-space: nowrap; }
 .po-ed-files { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13px; }
 .po-file-row { display: flex; align-items: center; gap: 10px; }
 .po-ed-actions { display: flex; gap: 8px; }
+/* Orders: group-by switch and items not ordered yet */
+.tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.tabs-row .tabs { margin-bottom: 0; border-bottom: 0; }
+.tabs-row .seg { margin-bottom: 6px; align-items: center; }
+.seg-lbl { font-size: 12px; color: var(--muted); padding: 0 8px 0 10px; border-right: 1px solid var(--line); align-self: stretch; display: flex; align-items: center; }
+.seg button.on[data-g] { background: #FFF4DC; color: var(--amber-deep); font-weight: 600; }
+.no-banner { border: 1px solid #EBC9A0; background: #FFF8EC; border-radius: 8px; margin-bottom: 14px; }
+.no-banner-head { width: 100%; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; text-align: left; font: inherit; font-size: 14px;
+  background: none; border: 0; padding: 11px 14px; cursor: pointer; color: var(--ink); }
+.no-banner-head .chip-caret { margin-left: auto; color: var(--muted); }
+.no-banner-body { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.no-banner .no-q { background: #fff; }
+.no-warn { color: #C26A1B; font-weight: 700; }
+.no-q { border: 1px solid #EBC9A0; background: #FFF8EC; border-radius: 6px; padding: 8px 12px; margin: 4px 0 10px; font-size: 13px; }
+.no-banner .no-q { margin: 0; }
+.no-q-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.no-q-head a { color: var(--ink); }
+.no-acts { margin-left: auto; display: flex; gap: 6px; }
+.no-lines { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+.no-lines th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.no-lines td { padding: 5px 8px; border-bottom: 1px solid #F1EBDD; }
+.no-lines .num { text-align: right; white-space: nowrap; }
+@media (max-width: 640px) { .no-acts { margin-left: 0; } }
+.pl-dot.red { background: var(--red); }
+.pl-item.pl-more { color: var(--amber-deep); font-weight: 600; font-size: 13px; }
+.inline-check[hidden] { display: none; }
