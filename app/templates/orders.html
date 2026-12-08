@@ -90,6 +90,7 @@
       <div class="field span2"><label>Notes</label><textarea name="notes" rows="2" placeholder="Anything else to remember"></textarea></div>
     </div>
 
+    <div class="sdoc" id="sdoc"></div>
     <div class="panel-head" style="margin-top:22px;">
       <h3 class="po-sec" style="margin:0;">Lines</h3>
       <button type="button" class="btn btn-ghost btn-sm" id="fill-btn" title="Add what the project's quotation needs and stock can't cover">Fill from project's quotation</button>
@@ -127,6 +128,19 @@
     <div class="modal-foot">
       <button type="button" class="btn btn-ghost" onclick="closeMove()">Cancel</button>
       <button type="button" class="btn" id="mv-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- The supplier's confirmation / invoice: its lines, split project / stock -->
+<div id="sd-overlay" class="modal-overlay" onclick="if (event.target === this) closeSdoc()">
+  <div class="modal-card sd-card" role="dialog" aria-modal="true" aria-labelledby="sd-title">
+    <h2 id="sd-title">Supplier's confirmation</h2>
+    <p class="modal-sub" id="sd-sub"></p>
+    <div id="sd-body"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeSdoc()">Cancel</button>
+      <button type="button" class="btn" id="sd-save">Save to order</button>
     </div>
   </div>
 </div>
@@ -182,7 +196,7 @@ const today = () => new Date().toISOString().substring(0, 10);
 
 function stageBadge(o) {
   const partR = o.qty_received > 0 && o.qty_received < o.qty_ordered && !['received', 'delivered', 'cancelled'].includes(o.status);
-  const partD = o.qty_delivered > 0 && o.qty_delivered < o.qty_ordered && o.status !== 'delivered';
+  const partD = o.qty_delivered > 0 && o.qty_delivered < o.qty_for_site && o.status !== 'delivered';
   return `<span class="badge po-${o.status}">${STAGE_LABEL[o.status] || o.status}</span>`
     + (partR ? ' <span class="badge po-part">Part received</span>' : '')
     + (partD ? ' <span class="badge po-part">Part delivered</span>' : '');
@@ -455,6 +469,7 @@ function addLine(item) {
       <div class="field"><label>Product</label><select class="pl-product" ${locked ? 'disabled' : ''}>${productOptions(item.product_id)}</select></div>
       <div class="field"><label>Description</label><input class="pl-desc" value="${esc(item.description || '')}" placeholder="What's being ordered"></div>
       <div class="field"><label>Qty</label><input class="pl-qty" type="number" min="${Math.max(1, rcv, dlv)}" value="${item.quantity || 1}"></div>
+      <div class="field"><label title="Extra on top of what the project needs: received into stock, not delivered to the project">To stock</label><input class="pl-stock" type="number" min="0" value="${item.stock_qty || 0}" ${item.product_id ? '' : 'disabled'}></div>
       <div class="field"><label>Unit cost</label><input class="pl-cost" type="number" step="0.01" value="${item.unit_cost != null ? item.unit_cost : 0}"></div>
       <div class="field"><label>In / out</label><div class="pl-rcv" title="received / delivered">${rcv} / ${dlv}</div></div>
       ${locked ? '<span></span>' : `<button type="button" class="remove-line" title="Remove line" onclick="this.closest('.po-line').remove(); recalc();">×</button>`}
@@ -463,6 +478,8 @@ function addLine(item) {
   const sel = row.querySelector('.pl-product');
   sel.addEventListener('change', () => {
     const opt = sel.selectedOptions[0];
+    row.querySelector('.pl-stock').disabled = !opt.value;
+    if (!opt.value) row.querySelector('.pl-stock').value = 0;
     if (opt.value) {
       orderCost(parseInt(opt.value)).then(c => { row.querySelector('.pl-cost').value = c; recalc(); });
       if (!row.querySelector('.pl-desc').value) row.querySelector('.pl-desc').value = opt.textContent.trim();
@@ -523,6 +540,7 @@ function hidePanel() {
   document.getElementById('po-form').reset();
   document.getElementById('editing-id').value = '';
   document.getElementById('po-lines').innerHTML = '';
+  renderSdoc(null);
   document.getElementById('action-bar').style.display = 'none';
   document.getElementById('next-note').style.display = 'none';
   renderTrack(null);
@@ -561,6 +579,7 @@ async function openOrderById(id) {
   fillForm(o);
   document.getElementById('editing-id').value = o.id;
   o.items.forEach(addLine);
+  renderSdoc(o);
   showPanel(`Order ${o.po_number} · ${o.supplier}`);
   showOrderState(o);
   history.replaceState(null, '', location.pathname + '?open=' + o.id + location.hash);
@@ -576,7 +595,7 @@ function showOrderState(o) {
   const direct = o.ship_mode === 'direct';
   show('place-btn', o.status === 'draft');
   show('receive-btn', live && !direct && o.qty_received < o.qty_ordered && o.status !== 'delivered');
-  show('deliver-btn', live && o.qty_delivered < o.qty_ordered && (direct || o.qty_received > o.qty_delivered));
+  show('deliver-btn', live && o.qty_delivered < o.qty_for_site && (direct || o.items.some(i => Math.min(i.received_qty, i.site_qty) > i.delivered_qty)));
   show('cancel-order-btn', live && !o.qty_received && !o.qty_delivered && o.status !== 'delivered');
   show('reopen-btn', !live);
   const note = document.getElementById('next-note');
@@ -613,6 +632,7 @@ function collect() {
     description: r.querySelector('.pl-desc').value.trim() || null,
     quantity: parseInt(r.querySelector('.pl-qty').value) || 0,
     unit_cost: parseFloat(r.querySelector('.pl-cost').value) || 0,
+    stock_qty: parseInt(r.querySelector('.pl-stock').value) || 0,
   }));
   if (!items.length) { toast('Add at least one line', true); return null; }
   const payload = {
@@ -659,6 +679,116 @@ document.getElementById('fill-btn').addEventListener('click', async () => {
   toast(`Added ${res.lines.length} line${res.lines.length === 1 ? '' : 's'} from ${res.quotation}`);
 });
 
+// ---------- the supplier's confirmation / invoice ----------
+function renderSdoc(o) {
+  const el = document.getElementById('sdoc');
+  if (!o) { el.innerHTML = ''; return; }
+  el.innerHTML = `<span class="po-client-lbl">Supplier's confirmation / invoice</span>
+    ${o.supplier_doc_name ? `<a href="#" class="po-file" onclick="openSdocFile(${o.id}); return false;" title="Open">📎 ${esc(o.supplier_doc_name)}</a>`
+                          : '<span class="muted">not uploaded</span>'}
+    <span class="muted sdoc-hint">Upload the PDF: its quantities fill the lines, the project's share and the extra to stock.</span>
+    <label class="btn btn-ghost btn-sm sdoc-btn">${o.supplier_doc_name ? 'Upload again' : 'Upload PDF'}
+      <input type="file" accept="application/pdf,.pdf" hidden onchange="uploadSdoc(this)"></label>`;
+}
+function openSdocFile(id) { withDownloadToken('preview', t => `/orders/${id}/supplier-doc?token=${t}`); }
+let sdoc = null;
+async function uploadSdoc(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file || !openOrder) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    toast('Reading ' + file.name + '…');
+    const res = await fetch(`/orders/${openOrder.id}/supplier-doc`, { method: 'POST', headers: authHeaders(), body: fd });
+    if (res.status === 401) { signOut(); return; }
+    if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail || d; } catch (e) {} throw new Error(d); }
+    sdoc = await res.json();
+  } catch (err) { toast(err.message, true); return; }
+  openOrder.supplier_doc_name = sdoc.filename;
+  renderSdoc(openOrder);
+  if (!sdoc.lines.length) { toast('File kept on the order, but no item lines could be read from it (scanned?). Enter the lines by hand.', true); return; }
+  showSdoc();
+}
+function sdLineRow(l, i) {
+  const opts = productOptions(l.product_id);
+  return `<tr data-i="${i}">
+    <td><div>${l.code ? `<span class="mono">${esc(l.code)}</span> ` : ''}${esc(l.text)}</div>
+      ${l.item_id ? `<div class="sub sd-ok">✓ on this order${l.how === 'words' ? ' (matched by description, please check)' : ''}</div>`
+        : l.product_id ? '<div class="sub sd-new">new line on this order</div>' : '<div class="sub sd-new">new line, not a stock item</div>'}</td>
+    <td><select class="sd-prod">${opts}</select></td>
+    <td class="num"><input type="number" class="sd-qty" min="0" value="${l.qty}"></td>
+    <td class="num"><input type="number" class="sd-site" min="0" value="${l.site_qty}"></td>
+    <td class="num"><input type="number" class="sd-stock" min="0" value="${l.stock_qty}" ${l.product_id ? '' : 'disabled'}></td>
+    <td class="num"><input type="number" class="sd-price" step="0.0001" value="${l.unit_price}"></td>
+  </tr>`;
+}
+function showSdoc() {
+  const proj = openOrder.project_id ? projectsCache.find(p => p.id === openOrder.project_id) : null;
+  document.getElementById('sd-title').textContent = `${openOrder.supplier}: confirmation / invoice`;
+  document.getElementById('sd-sub').innerHTML = `${sdoc.lines.length} line${sdoc.lines.length === 1 ? '' : 's'} read from <strong>${esc(sdoc.filename)}</strong>, prices in <strong>${esc(sdoc.currency)}</strong>. `
+    + (proj ? `"For project" is what <strong>${esc(proj.name)}</strong> still needs; the extra goes to stock (free for any job).`
+            : 'No project on this order, so everything goes to stock.');
+  const extra = sdoc.not_on_doc.length ? `<div class="sd-left"><strong>On our order but not on the supplier's document:</strong>
+      ${sdoc.not_on_doc.map(l => `<label class="inline-check"><input type="checkbox" class="sd-drop" data-item="${l.item_id}" ${l.locked ? 'disabled' : 'checked'}>
+        Remove ${esc(l.text)} (${l.quantity})${l.locked ? ' — already received, kept' : ''}</label>`).join('')}</div>` : '';
+  document.getElementById('sd-body').innerHTML = `<div class="sd-wrap"><table class="rcv-table sd-table"><thead><tr>
+      <th>Supplier's line</th><th>Our product</th><th class="num">Qty</th><th class="num">For project</th><th class="num">To stock</th><th class="num">Unit price</th>
+    </tr></thead><tbody>${sdoc.lines.map(sdLineRow).join('')}</tbody></table></div>${extra}`;
+  document.querySelectorAll('#sd-body tr[data-i]').forEach(tr => {
+    const q = tr.querySelector('.sd-qty'), site = tr.querySelector('.sd-site'), st = tr.querySelector('.sd-stock');
+    const prod = tr.querySelector('.sd-prod');
+    const fix = (from) => {
+      const qty = Math.max(0, parseInt(q.value) || 0);
+      if (!prod.value) { site.value = qty; st.value = 0; return; }
+      if (from === 'stock') site.value = Math.max(0, qty - Math.min(qty, parseInt(st.value) || 0));
+      else st.value = Math.max(0, qty - Math.min(qty, parseInt(site.value) || 0));
+      if ((parseInt(site.value) || 0) > qty) site.value = qty;
+    };
+    q.addEventListener('input', () => fix('site'));
+    site.addEventListener('input', () => fix('site'));
+    st.addEventListener('input', () => fix('stock'));
+    prod.addEventListener('change', () => { st.disabled = !prod.value; fix('site'); });
+  });
+  document.getElementById('sd-overlay').classList.add('open');
+}
+function closeSdoc() { document.getElementById('sd-overlay').classList.remove('open'); }
+document.getElementById('sd-save').addEventListener('click', () => {
+  const rows = [...document.querySelectorAll('.po-line')];
+  // drop the empty starter line
+  if (rows.length === 1 && !rows[0].dataset.id && !rows[0].querySelector('.pl-desc').value && !rows[0].querySelector('.pl-product').value) rows[0].remove();
+  document.querySelectorAll('.sd-drop:checked').forEach(c => {
+    const r = document.querySelector(`.po-line[data-id="${c.dataset.item}"]`);
+    if (r) r.remove();
+  });
+  for (const tr of document.querySelectorAll('#sd-body tr[data-i]')) {
+    const l = sdoc.lines[parseInt(tr.dataset.i)];
+    const qty = parseInt(tr.querySelector('.sd-qty').value) || 0;
+    const pid = parseInt(tr.querySelector('.sd-prod').value) || null;
+    const stock = pid ? (parseInt(tr.querySelector('.sd-stock').value) || 0) : 0;
+    const price = parseFloat(tr.querySelector('.sd-price').value) || 0;
+    const row = l.item_id ? document.querySelector(`.po-line[data-id="${l.item_id}"]`) : null;
+    if (!qty) { if (row && row.querySelector('.remove-line')) row.remove(); continue; }
+    if (row) {
+      const sel = row.querySelector('.pl-product');
+      if (!sel.disabled) sel.value = pid || '';
+      row.querySelector('.pl-qty').value = qty;
+      row.querySelector('.pl-stock').disabled = !sel.value;
+      row.querySelector('.pl-stock').value = sel.value ? stock : 0;
+      row.querySelector('.pl-cost').value = price;
+    } else {
+      const p = productsCache.find(x => x.id === pid);
+      addLine({ product_id: pid, quantity: qty, stock_qty: stock, unit_cost: price,
+                description: p ? `${p.sku} — ${p.name}` : [l.code, l.text].filter(Boolean).join(' ') });
+    }
+  }
+  const f = document.getElementById('po-form');
+  if (sdoc.currency) f.currency.value = sdoc.currency;
+  recalc();
+  closeSdoc();
+  f.requestSubmit();
+});
+
 // ---------- receive / deliver ----------
 let moveMode = null;
 function openMove(mode) {
@@ -668,7 +798,7 @@ function openMove(mode) {
   const direct = o.ship_mode === 'direct';
   const todo = o.items.map(i => {
     const left = mode === 'receive' ? i.quantity - i.received_qty
-      : (direct ? i.quantity : i.received_qty) - i.delivered_qty;
+      : Math.min(direct ? i.quantity : i.received_qty, i.site_qty) - i.delivered_qty;
     return { ...i, left };
   }).filter(i => i.left > 0);
   if (!todo.length) { toast(mode === 'receive' ? 'Everything has been received' : 'Nothing received is waiting for delivery'); return; }
@@ -683,12 +813,13 @@ function openMove(mode) {
             <div class="field"><label>Delivery note no.</label><input id="mv-dn" value="${esc(o.delivery_note || '')}"></div>
             <div class="field"><label>Received by (client side)</label><input id="mv-to" value="${esc(o.delivered_to || '')}"></div>`;
   const prod = id => productsCache.find(p => p.id === id);
-  document.getElementById('mv-lines').innerHTML = `<table class="rcv-table"><thead><tr><th>Item</th><th class="num">Ordered</th>
+  document.getElementById('mv-lines').innerHTML = `<table class="rcv-table"><thead><tr><th>Item</th><th class="num">${mode === 'receive' ? 'Ordered' : 'For project'}</th>
       <th class="num">${mode === 'receive' ? 'Already in' : 'Delivered'}</th><th class="num">${mode === 'receive' ? 'Receiving now' : 'Delivering now'}</th></tr></thead><tbody>` +
     todo.map(i => {
       const p = prod(i.product_id);
       const label = p ? `<span class="mono">${esc(p.sku)}</span> ${esc(p.name)}` : esc(i.description || '—');
-      return `<tr><td>${label}</td><td class="num">${i.quantity}</td><td class="num">${mode === 'receive' ? i.received_qty : i.delivered_qty}</td>
+      const toStock = i.stock_qty ? `<div class="sub">${mode === 'receive' ? `incl. ${i.stock_qty} to stock` : `${i.stock_qty} stay in stock`}</div>` : '';
+      return `<tr><td>${label}${toStock}</td><td class="num">${mode === 'receive' ? i.quantity : i.site_qty}</td><td class="num">${mode === 'receive' ? i.received_qty : i.delivered_qty}</td>
         <td class="num"><input type="number" class="mv-qty" data-item="${i.id}" min="0" max="${i.left}" value="${i.left}"></td></tr>`;
     }).join('') + '</tbody></table>';
   document.getElementById('mv-hint').textContent = mode === 'receive'

@@ -1401,3 +1401,22 @@ table.dt td .nowrap, table.dt td .mono { white-space: nowrap; }
 .pl-dot.red { background: var(--red); }
 .pl-item.pl-more { color: var(--amber-deep); font-weight: 600; font-size: 13px; }
 .inline-check[hidden] { display: none; }
+/* Orders: the supplier's confirmation / invoice, and the stock part of a line */
+.po-line { grid-template-columns: minmax(170px, 1.6fr) minmax(180px, 2fr) 72px 72px 96px 66px 26px; }
+.sdoc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; margin: 22px 0 0; background: #FAF7EF;
+  border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.sdoc:empty { display: none; }
+.sdoc-hint { font-size: 12.5px; }
+.sdoc-btn { margin-left: auto; cursor: pointer; }
+.sd-wrap { max-height: 58vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; }
+.sd-table td { vertical-align: top; }
+.sd-table td:first-child { min-width: 220px; }
+.sd-table select { max-width: 260px; font-size: 13px; }
+.sd-table input { width: 72px; }
+.sd-table .sd-price { width: 90px; }
+.sd-ok { color: #3E7248; }
+.sd-new { color: var(--amber-deep); }
+.sd-left { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.sd-left .inline-check { color: var(--ink); font-size: 13px; }
+@media (max-width: 760px) { .po-line { grid-template-columns: 1fr 1fr; } }
+.modal-card.sd-card { width: min(1040px, calc(100vw - 32px)); max-width: none; }

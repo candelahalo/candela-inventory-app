@@ -72,6 +72,8 @@ def _check_refs(db, payload):
     for it in payload.items:
         if it.quantity <= 0:
             raise HTTPException(status_code=400, detail="Every line needs a quantity above zero.")
+        if it.stock_qty < 0 or it.stock_qty > it.quantity:
+            raise HTTPException(status_code=400, detail="The stock part of a line must be between 0 and its quantity.")
         if it.product_id and not db.query(models.Product).get(it.product_id):
             raise HTTPException(status_code=400, detail="A line's product no longer exists.")
         if not it.product_id and not (it.description or "").strip():
@@ -276,7 +278,7 @@ def coverage(db, quote):
         for li in po.items:
             k = ("p", li.product_id) if li.product_id else ("t", (li.description or "").lower())
             if k in need:
-                need[k]["ordered"] += li.quantity or 0
+                need[k]["ordered"] += li.site_qty
     if quote.project_id:
         for m in db.query(models.StockMovement).filter(models.StockMovement.project_id == quote.project_id).all():
             k = ("p", m.product_id)
@@ -325,7 +327,8 @@ def create_order(payload: schemas.PurchaseOrderIn, db: Session = Depends(get_db)
     for it in payload.items:
         po.items.append(models.PurchaseOrderItem(
             product_id=it.product_id, description=it.description, quantity=it.quantity,
-            unit_cost=it.unit_cost or 0.0, received_qty=0, delivered_qty=0))
+            unit_cost=it.unit_cost or 0.0, received_qty=0, delivered_qty=0,
+            stock_qty=it.stock_qty if it.product_id else 0))
     db.add(po)
     db.flush()
     _restage(po)
@@ -358,6 +361,8 @@ def update_order(order_id: int, payload: schemas.PurchaseOrderIn, db: Session = 
             floor = max(existing[it.id].received_qty or 0, existing[it.id].delivered_qty or 0)
             if it.quantity < floor:
                 raise HTTPException(status_code=400, detail=f"A line can't be set below the {floor} already received.")
+            if it.quantity - it.stock_qty < (existing[it.id].delivered_qty or 0):
+                raise HTTPException(status_code=400, detail="A line's stock part can't take what's already been delivered to the project.")
 
     old_stage = po.status
     _apply_header(po, payload)
@@ -370,10 +375,12 @@ def update_order(order_id: int, payload: schemas.PurchaseOrderIn, db: Session = 
             if not (line.received_qty or line.delivered_qty):
                 line.product_id = it.product_id
             line.description, line.quantity, line.unit_cost = it.description, it.quantity, it.unit_cost or 0.0
+            line.stock_qty = it.stock_qty if line.product_id else 0
         else:
             po.items.append(models.PurchaseOrderItem(
                 product_id=it.product_id, description=it.description, quantity=it.quantity,
-                unit_cost=it.unit_cost or 0.0, received_qty=0, delivered_qty=0))
+                unit_cost=it.unit_cost or 0.0, received_qty=0, delivered_qty=0,
+                stock_qty=it.stock_qty if it.product_id else 0))
     db.flush()
     _restage(po)
     detail = None if po.status == old_stage else f"now {po.status}"
@@ -421,6 +428,8 @@ def _apply_lines(po, lines, field, cap_field=None):
         if not line:
             raise HTTPException(status_code=400, detail="That line isn't on this order.")
         limit = (getattr(line, cap_field) or 0) if cap_field else line.quantity
+        if field == "delivered_qty":  # the stock part never goes to the project
+            limit = min(limit, line.site_qty)
         remaining = limit - (getattr(line, field) or 0)
         if rl.quantity < 0 or rl.quantity > remaining:
             raise HTTPException(status_code=400, detail=f"Only {max(0, remaining)} left on one of the lines.")
@@ -497,7 +506,7 @@ def deliver(order_id: int, payload: schemas.DeliverIn, db: Session = Depends(get
     if payload.delivered_to:
         po.delivered_to = payload.delivered_to.strip()[:255]
     db.flush()
-    if po.qty_delivered >= po.qty_ordered:
+    if po.qty_delivered >= po.qty_for_site and (direct or po.qty_received >= po.qty_ordered):
         po.delivered_date = payload.date or datetime.utcnow()
     _restage(po)
     if po.project is not None and stock_lines:
@@ -518,8 +527,15 @@ def delete_order(order_id: int, db: Session = Depends(get_db),
     if po.qty_received or po.qty_delivered:
         raise HTTPException(status_code=400, detail="Goods have been received on this order, so it's kept for the record.")
     log_activity(db, current.username, "order", po.id, _label(po), "deleted")
+    doc = po.supplier_doc_path
     db.delete(po)
     db.commit()
+    if doc:
+        try:
+            import os as _os
+            _os.remove(doc)
+        except OSError:
+            pass
     return None
 
 
@@ -656,3 +672,148 @@ def open_client_po_file(file_id: int, token: str = Query(...), db: Session = Dep
     ext = os.path.splitext(f.path)[1].lower()
     return FileResponse(f.path, media_type=CLIENT_PO_TYPES.get(ext, "application/octet-stream"),
                         filename=f.filename, content_disposition_type="inline")
+
+
+# ---------- the supplier's order confirmation / invoice ----------
+SUPPLIER_DOC_DIR = Path("private_uploads/supplier_docs")
+_STOPW = {"the", "and", "with", "for", "of", "in", "to", "pcs", "nos", "pc", "no", "x", "mm", "w", "v", "k"}
+
+
+def _norm(s):
+    return re.sub(r"[^A-Z0-9]", "", (s or "").upper())
+
+
+def _words(s):
+    return {w for w in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", (s or "").lower()) if len(w) > 1 and w not in _STOPW}
+
+
+def _item_key(li):
+    return ("p", li.product_id) if li.product_id else ("t", (li.description or "").lower())
+
+
+def _doc_proposal(db, po, res):
+    """Each line of the supplier's document, matched to a line of this order
+    (or a product), with how much of it is the project's and how much is extra
+    for stock. The project's share is what its accepted quotations still need
+    plus what this order already carries for it."""
+    from app.routers.products import _bill_code, _bill_match
+    items = list(po.items)
+    need = {}
+    if po.project_id:
+        quotes = db.query(models.Quotation).filter(models.Quotation.project_id == po.project_id,
+                                                   models.Quotation.status == models.DocStatus.accepted).all()
+        for q in quotes:
+            for r in coverage(db, q):
+                need[r["key"]] = need.get(r["key"], 0) + r["missing"]
+        for li in items:
+            need[_item_key(li)] = need.get(_item_key(li), 0) + li.site_qty
+    products = {p.id: p for p in db.query(models.Product).all()}
+    codes = {}
+    for p in products.values():
+        for c in (p.sku, _bill_code(p.spec_summary)):
+            if _norm(c):
+                codes.setdefault(_norm(c), p)
+    used, lines = set(), []
+    for ln in res["lines"]:
+        code, text = _norm(ln["code"]), ln["description"]
+        hit, how, prod = None, "", None
+        # 1. the supplier's code is on one of this order's lines
+        for li in items:
+            if li.id in used:
+                continue
+            p = products.get(li.product_id)
+            hay = _norm(" ".join(filter(None, [li.description, p and p.sku, p and p.spec_summary])))
+            if code and len(code) >= 4 and code in hay:
+                hit, how = li, "code"
+                break
+        # 2. the same words as one of this order's lines
+        if not hit:
+            dw = _words(text + " " + ln["code"])
+            best, score = None, 0.0
+            for li in items:
+                if li.id in used or not dw:
+                    continue
+                p = products.get(li.product_id)
+                lw = _words(" ".join(filter(None, [li.description, p and p.name])))
+                sc = len(dw & lw) / max(1, min(len(dw), len(lw)))
+                if sc > score:
+                    best, score = li, sc
+            if best is not None and score >= 0.5:
+                hit, how = best, "words"
+        if hit:
+            used.add(hit.id)
+            prod = products.get(hit.product_id)
+        else:
+            # 3. a product in the list (not on this order yet)
+            prod = codes.get(code) if code else None
+            prod = prod or _bill_match(db, ln["code"], text, ln["brand"], "")
+            if not prod:  # the same words as a product's name (one clear best)
+                dw = _words(text)
+                scored = sorted(((len(dw & _words(p.name)) / max(1, min(len(dw), len(_words(p.name)))), p.id)
+                                 for p in products.values() if p.is_active and dw), reverse=True)
+                if scored and scored[0][0] >= 0.6 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+                    prod = products[scored[0][1]]
+            how = "product" if prod else ""
+        key = ("p", prod.id) if prod else (_item_key(hit) if hit else ("t", text.lower()))
+        qty = int(round(ln["qty"] or 0))
+        if po.project_id:
+            site = min(qty, max(0, need.get(key, 0))) if (prod or hit) else qty
+            need[key] = need.get(key, 0) - site
+        else:
+            site = 0 if prod else qty  # stock order: everything to stock
+        if not prod:
+            site = qty  # not a stock item: nothing can go to stock
+        lines.append({"code": ln["code"], "text": text, "qty": qty, "unit_price": ln["unit_price"],
+                      "item_id": hit.id if hit else None, "product_id": prod.id if prod else None,
+                      "product": f"{prod.sku} — {prod.name}" if prod else None,
+                      "order_text": hit.description if hit else None,
+                      "how": how, "site_qty": site, "stock_qty": qty - site})
+    left = [{"item_id": li.id, "text": li.description or (products[li.product_id].name if li.product_id in products else ""),
+             "quantity": li.quantity, "locked": bool(li.received_qty or li.delivered_qty)}
+            for li in items if li.id not in used]
+    return {"currency": res["currency"], "brand": res["brand"], "lines": lines, "not_on_doc": left}
+
+
+@router.post("/{order_id}/supplier-doc")
+def upload_supplier_doc(order_id: int, file: UploadFile = File(...), db: Session = Depends(get_db),
+                        current: models.User = Depends(auth.get_current_user)):
+    """Keep the supplier's confirmation / invoice PDF on the order and read its
+    lines. Nothing on the order changes until the lines are saved."""
+    from app import bill_read
+    po = _get(db, order_id)
+    name = os.path.basename(file.filename or "supplier.pdf").strip() or "supplier.pdf"
+    data = file.file.read(CLIENT_PO_MAX + 1)
+    if len(data) > CLIENT_PO_MAX:
+        raise HTTPException(status_code=413, detail="That file is over 20 MB")
+    if not data.lstrip()[:5].startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Attach the supplier's PDF")
+    try:
+        res = bill_read.read(data, name)
+    except Exception:
+        res = {"currency": po.currency or "AED", "brand": "", "lines": []}
+    SUPPLIER_DOC_DIR.mkdir(parents=True, exist_ok=True)
+    path = SUPPLIER_DOC_DIR / f"{po.id}_{uuid.uuid4().hex[:12]}.pdf"
+    path.write_bytes(data)
+    if po.supplier_doc_path and po.supplier_doc_path != str(path):
+        try:
+            os.remove(po.supplier_doc_path)
+        except OSError:
+            pass
+    po.supplier_doc_name, po.supplier_doc_path = name[:255], str(path)
+    log_activity(db, current.username, "order", po.id, _label(po), "updated",
+                 f"supplier document attached: {name} · {len(res['lines'])} line{'s' if len(res['lines']) != 1 else ''} read")
+    db.commit()
+    out = _doc_proposal(db, po, res)
+    out["filename"] = po.supplier_doc_name
+    return out
+
+
+@download_router.get("/{order_id}/supplier-doc")
+def open_supplier_doc(order_id: int, token: str = Query(...), db: Session = Depends(get_db)):
+    """Open the supplier's document in the browser (signed-in users only, via a download token)."""
+    auth.get_download_user_from_token(token, db)
+    po = db.get(models.PurchaseOrder, order_id)
+    if not po or not po.supplier_doc_path or not os.path.exists(po.supplier_doc_path):
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(po.supplier_doc_path, media_type="application/pdf",
+                        filename=po.supplier_doc_name or "supplier.pdf", content_disposition_type="inline")

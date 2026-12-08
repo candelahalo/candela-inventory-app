@@ -470,6 +470,9 @@ class PurchaseOrder(Base):
     po_number = Column(String(32), unique=True, index=True, nullable=False)
     supplier = Column(String(255), nullable=False, index=True)
     supplier_ref = Column(String(120))  # supplier's proforma / order confirmation no.
+    # The supplier's order confirmation / invoice PDF (kept outside the public folder)
+    supplier_doc_name = Column(String(255))
+    supplier_doc_path = Column(String(500))
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
     quotation_id = Column(Integer, index=True)  # the client quotation it was raised from, if any
     status = Column(String(20), nullable=False, default="draft", index=True)
@@ -521,14 +524,20 @@ class PurchaseOrder(Base):
         return sum(min(i.received_qty or 0, i.quantity) for i in self.items)
 
     @property
+    def qty_for_site(self):
+        """What goes to the project; the rest of each line (stock_qty) stays in stock."""
+        return sum(i.site_qty for i in self.items)
+
+    @property
     def qty_delivered(self):
-        return sum(min(i.delivered_qty or 0, i.quantity) for i in self.items)
+        return sum(min(i.delivered_qty or 0, i.site_qty) for i in self.items)
 
     def derive_status(self):
         """The stage, from the dates and quantities filled in."""
         if self.status == "cancelled":
             return "cancelled"
-        if self.delivered_date or (self.qty_ordered and self.qty_delivered >= self.qty_ordered):
+        if self.delivered_date or (self.qty_for_site and self.qty_delivered >= self.qty_for_site
+                                   and (self.ship_mode == "direct" or self.qty_received >= self.qty_ordered)):
             return "delivered"
         if self.qty_ordered and self.qty_received >= self.qty_ordered:
             return "received"
@@ -580,9 +589,16 @@ class PurchaseOrderItem(Base):
     unit_cost = Column(Float, default=0.0)
     received_qty = Column(Integer, default=0)
     delivered_qty = Column(Integer, default=0)  # handed over to the client / site
+    # Ordered on top of what the project needs (supplier's MOQ, a spare box):
+    # received into stock like the rest, but never delivered to the project
+    stock_qty = Column(Integer, default=0, nullable=False, server_default="0")
 
     order = relationship("PurchaseOrder", back_populates="items")
     product = relationship("Product")
+
+    @property
+    def site_qty(self):
+        return max(0, (self.quantity or 0) - (self.stock_qty or 0))
 
 
 class ActivityLog(Base):

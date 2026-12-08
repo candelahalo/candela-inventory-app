@@ -400,6 +400,7 @@ class PurchaseOrderItemIn(BaseModel):
     description: Optional[str] = None
     quantity: int
     unit_cost: float = 0.0
+    stock_qty: int = 0  # part of quantity that goes to stock, not the project
 
 
 class PurchaseOrderIn(BaseModel):
@@ -441,6 +442,8 @@ class PurchaseOrderItemOut(BaseModel):
     unit_cost: Optional[float] = 0.0
     received_qty: Optional[int] = 0
     delivered_qty: Optional[int] = 0
+    stock_qty: Optional[int] = 0
+    site_qty: Optional[int] = 0
 
 
 class PurchaseOrderOut(BaseModel):
@@ -479,6 +482,8 @@ class PurchaseOrderOut(BaseModel):
     items: List[PurchaseOrderItemOut]
     total: float
     qty_ordered: int
+    qty_for_site: int = 0
+    supplier_doc_name: Optional[str] = None
     qty_received: int
     qty_delivered: int
     next_step: Optional[dict] = None
