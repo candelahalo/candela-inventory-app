@@ -1420,3 +1420,7 @@ table.dt td .nowrap, table.dt td .mono { white-space: nowrap; }
 .sd-left .inline-check { color: var(--ink); font-size: 13px; }
 @media (max-width: 760px) { .po-line { grid-template-columns: 1fr 1fr; } }
 .modal-card.sd-card { width: min(1040px, calc(100vw - 32px)); max-width: none; }
+/* Long codes (SKU, PO no.) wrap inside their column instead of running over the next one */
+table.dt td .mono, table.dt td.mono { white-space: normal; overflow-wrap: anywhere; }
+table.dt td:has(> a.mono), table.dt td.mono { min-width: 120px; }
+table.dt td .dt-name { display: block; min-width: 150px; }
