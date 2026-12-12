@@ -1424,3 +1424,15 @@ table.dt td .nowrap, table.dt td .mono { white-space: nowrap; }
 table.dt td .mono, table.dt td.mono { white-space: normal; overflow-wrap: anywhere; }
 table.dt td:has(> a.mono), table.dt td.mono { min-width: 120px; }
 table.dt td .dt-name { display: block; min-width: 150px; }
+/* Orders from a quotation: supplier per group; combine drafts */
+.modal-card.fq-card { width: min(760px, calc(100vw - 32px)); max-width: none; }
+.fq-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.fq-list { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.fq-g { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.fq-g-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fq-sup { flex: 1 1 260px; min-width: 0; font-size: 14px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 5px; }
+.fq-meta { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.fq-items { font-size: 12.5px; margin-top: 5px; color: var(--ink); }
+.fq-remember { margin-top: 10px; font-size: 13px; color: var(--ink); }
+.cb-bar { margin: 4px 0 8px; }
+.cb-bar .cb-note { color: #C9C2B3; }

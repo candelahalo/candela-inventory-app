@@ -10,12 +10,14 @@ Receiving books product lines into stock; delivering issues them from stock
 to the project (which moves the project to Delivered once everything on its
 quotation has gone to site).
 """
+import os
 import re
 from collections import OrderedDict
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import auth, models, schemas, workflow
@@ -193,17 +195,15 @@ def _order_price(it):
     return "AED", it.unit_cost or 0.0
 
 
-@router.post("/from-quotation/{quotation_id}", response_model=List[schemas.PurchaseOrderOut], status_code=201)
-def orders_from_quotation(quotation_id: int, missing: bool = False, db: Session = Depends(get_db),
-                          current: models.User = Depends(auth.get_current_user)):
-    """One draft order per supplier (and currency) with every line of the
-    quotation, so the whole job can be ordered in one go. Quantities include
-    spares as quoted. Products costed in USD or EUR are ordered at that price;
-    the rest at the quotation's AED cost."""
-    quote = db.query(models.Quotation).get(quotation_id)
-    if not quote:
-        raise HTTPException(status_code=404, detail="Quotation not found")
-    # missing=1: only what isn't ordered yet (nor issued from stock), at the missing quantity
+class FromQuotePlan(BaseModel):
+    # "<supplier>|<currency>" of a group -> the supplier to order it from; groups
+    # given the same supplier (in the same currency) become one order
+    suppliers: Dict[str, str] = {}
+    remember: bool = False  # save the chosen supplier as the products' usual supplier
+
+
+def _quote_groups(db, quote, missing):
+    """What would be ordered from a quotation, grouped by supplier and currency."""
     left = {k["key"]: k["missing"] for k in coverage(db, quote)} if missing else None
     groups = OrderedDict()
     for it in quote.items:
@@ -216,8 +216,53 @@ def orders_from_quotation(quotation_id: int, missing: bool = False, db: Session 
             left[k] -= qty
         currency, cost = _order_price(it)
         groups.setdefault((_supplier_of(it), currency), []).append((it, cost, qty))
-    if not groups:
+    return groups
+
+
+def _get_quote(db, quotation_id):
+    quote = db.query(models.Quotation).get(quotation_id)
+    if not quote:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    return quote
+
+
+@router.post("/from-quotation/{quotation_id}/plan")
+def plan_from_quotation(quotation_id: int, missing: bool = False, db: Session = Depends(get_db),
+                        current: models.User = Depends(auth.get_current_user)):
+    """The supplier groups a quotation would be ordered in, before anything is made."""
+    quote = _get_quote(db, quotation_id)
+    out = []
+    for (supplier, currency), lines in _quote_groups(db, quote, missing).items():
+        out.append({"key": f"{supplier}|{currency}", "supplier": supplier, "currency": currency,
+                    "set": any(getattr(it, "product", None) is not None and (it.product.supplier or "").strip()
+                               for it, _, _ in lines),
+                    "lines": [{"text": _line_text(it).split("\n")[0][:90], "qty": qty} for it, _, qty in lines],
+                    "value": round(sum(c * q for _, c, q in lines), 2)})
+    return out
+
+
+@router.post("/from-quotation/{quotation_id}", response_model=List[schemas.PurchaseOrderOut], status_code=201)
+def orders_from_quotation(quotation_id: int, missing: bool = False, payload: Optional[FromQuotePlan] = Body(None),
+                          db: Session = Depends(get_db), current: models.User = Depends(auth.get_current_user)):
+    """One draft order per supplier (and currency) with every line of the
+    quotation, so the whole job can be ordered in one go. Quantities include
+    spares as quoted. Products costed in USD or EUR are ordered at that price;
+    the rest at the quotation's AED cost. The supplier of each group can be
+    changed first; groups given the same supplier become one order."""
+    quote = _get_quote(db, quotation_id)
+    payload = payload or FromQuotePlan()
+    raw = _quote_groups(db, quote, missing)
+    if not raw:
         raise HTTPException(status_code=400, detail="Everything on this quotation is ordered already")
+    groups = OrderedDict()
+    for (supplier, currency), lines in raw.items():
+        chosen = (payload.suppliers.get(f"{supplier}|{currency}") or supplier).strip()[:255] or supplier
+        groups.setdefault((chosen, currency), []).extend(lines)
+        if payload.remember and chosen != "Supplier to confirm":
+            for it, _, _ in lines:
+                prod = getattr(it, "product", None)
+                if prod is not None and (prod.supplier or "").strip() != chosen:
+                    prod.supplier = chosen
     created = []
     for (supplier, currency), lines in groups.items():
         po = models.PurchaseOrder(po_number=_next_po_number(db), supplier=supplier, status="draft",
@@ -236,6 +281,66 @@ def orders_from_quotation(quotation_id: int, missing: bool = False, db: Session 
     for po in created:
         db.refresh(po)
     return created
+
+
+class CombineIn(BaseModel):
+    ids: List[int]
+    supplier: str
+
+
+@router.post("/combine", response_model=schemas.PurchaseOrderOut)
+def combine_orders(payload: CombineIn, db: Session = Depends(get_db),
+                   current: models.User = Depends(auth.get_current_user)):
+    """Put draft orders together into one (the oldest), under one supplier.
+    Only drafts, in one currency, for the same project."""
+    ids = list(dict.fromkeys(payload.ids))
+    supplier = (payload.supplier or "").strip()[:255]
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="Tick at least two orders to combine.")
+    if not supplier:
+        raise HTTPException(status_code=400, detail="Give the supplier for the combined order.")
+    pos = db.query(models.PurchaseOrder).filter(models.PurchaseOrder.id.in_(ids)).order_by(models.PurchaseOrder.id).all()
+    if len(pos) != len(ids):
+        raise HTTPException(status_code=404, detail="One of the orders no longer exists.")
+    if any(p.status != "draft" for p in pos):
+        raise HTTPException(status_code=400, detail="Only draft orders (not placed yet) can be combined: "
+                            + ", ".join(p.po_number for p in pos if p.status != "draft"))
+    if len({p.currency or "AED" for p in pos}) > 1:
+        raise HTTPException(status_code=400, detail="These orders are in different currencies ("
+                            + ", ".join(sorted({p.currency or 'AED' for p in pos})) + "). Combine the ones in the same currency.")
+    if len({p.project_id for p in pos}) > 1:
+        raise HTTPException(status_code=400, detail="These orders are for different projects. Combine orders of one project.")
+    keep, rest = pos[0], pos[1:]
+    for p in rest:
+        for li in list(p.items):
+            same = next((k for k in keep.items if k.product_id and k.product_id == li.product_id
+                         and abs((k.unit_cost or 0) - (li.unit_cost or 0)) < 1e-6), None)
+            if same:
+                same.quantity += li.quantity
+                same.stock_qty = (same.stock_qty or 0) + (li.stock_qty or 0)
+            else:
+                keep.items.append(models.PurchaseOrderItem(
+                    product_id=li.product_id, description=li.description, quantity=li.quantity,
+                    unit_cost=li.unit_cost, received_qty=0, delivered_qty=0, stock_qty=li.stock_qty or 0))
+    if len({p.quotation_id for p in pos}) > 1:
+        keep.quotation_id = None
+    notes = [n for n in dict.fromkeys((p.notes or "").strip() for p in pos) if n]
+    keep.notes = "\n".join(notes) or None
+    keep.supplier = supplier
+    merged = ", ".join(p.po_number for p in rest)
+    for p in rest:
+        log_activity(db, current.username, "order", p.id, _label(p), "deleted", f"combined into {keep.po_number}")
+        doc = p.supplier_doc_path
+        db.delete(p)
+        if doc:
+            try:
+                os.remove(doc)
+            except OSError:
+                pass
+    log_activity(db, current.username, "order", keep.id, _label(keep), "updated", f"combined with {merged} · supplier {supplier}")
+    db.commit()
+    db.refresh(keep)
+    return keep
 
 
 # ---------- what an accepted quotation still needs ordering ----------

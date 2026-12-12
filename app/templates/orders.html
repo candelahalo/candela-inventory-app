@@ -145,14 +145,29 @@
   </div>
 </div>
 
+<!-- Combine draft orders -->
+<div id="cb-overlay" class="modal-overlay" onclick="if (event.target === this) closeCombine()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="cb-title" style="max-width:560px;">
+    <h2 id="cb-title">Combine into one order</h2>
+    <p class="modal-sub" id="cb-sub"></p>
+    <div class="field"><label>Supplier</label><input id="cb-supplier" list="supplier-list" placeholder="e.g. QUATTROBI - ITALY"
+      onkeydown="if (event.key === 'Enter') saveCombine()"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeCombine()">Cancel</button>
+      <button type="button" class="btn" id="cb-save" onclick="saveCombine()">Combine</button>
+    </div>
+  </div>
+</div>
+
 <!-- Orders from a quotation -->
 <div id="fq-overlay" class="modal-overlay" onclick="if (event.target === this) closeFromQuote()">
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fq-title" style="max-width:560px;">
+  <div class="modal-card fq-card" role="dialog" aria-modal="true" aria-labelledby="fq-title">
     <h2 id="fq-title">Orders from a quotation</h2>
-    <p class="modal-sub">Makes one draft order per supplier (by brand) with every line of the quotation, quantities as quoted (spares included). Check each one, add costs and dates, then mark it ordered.</p>
+    <p class="modal-sub">Draft orders with the quotation's lines, quantities as quoted (spares included). Check the supplier of each group: <strong>groups with the same supplier become one order.</strong></p>
     <div class="field"><label>Quotation</label><select id="fq-quote"></select></div>
     <label class="inline-check" id="fq-miss-wrap" hidden style="margin-top:12px;font-size:13.5px;color:var(--ink);"><input type="checkbox" id="fq-miss" checked> Only the items not ordered yet</label>
     <p class="muted-note" id="fq-note" style="margin:10px 0 0;"></p>
+    <div id="fq-groups"></div>
     <div class="modal-foot">
       <button type="button" class="btn btn-ghost" onclick="closeFromQuote()">Cancel</button>
       <button type="button" class="btn" id="fq-save">Create orders</button>
@@ -268,14 +283,53 @@ function renderNotOrdered() {
     ${noOpen ? `<div class="no-banner-body">${notOrdered.map(n => noRow(n, true)).join('')}</div>` : ''}
   </div>`;
 }
-async function orderMissing(qid) {
+function orderMissing(qid) {
+  noShown.delete(qid);
+  openFromQuote(qid);
+}
+
+// ---------- combine draft orders into one ----------
+let cbIds = [], cbGroup = null;
+function combineBar(k, ids) {
+  const bar = document.getElementById('cb-' + k);
+  if (!bar) return;
+  if (!ids.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+  const picked = ordersCache.filter(o => ids.includes(String(o.id)));
+  const drafts = picked.filter(o => o.status === 'draft'), placed = picked.length - drafts.length;
+  bar.hidden = false;
+  bar.innerHTML = `<strong>${drafts.length}</strong>&nbsp;draft${drafts.length === 1 ? '' : 's'} selected
+    <button type="button" class="btn btn-sm" ${drafts.length < 2 ? 'disabled title="Tick at least two drafts"' : ''} onclick="openCombine('${k}')">Combine into one order</button>
+    ${placed ? `<span class="muted cb-note">${placed} already placed, left out</span>` : ''}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="DataTable.clearSelection('orders-group-${k}'); renderOrders();">Clear</button>`;
+}
+function openCombine(k) {
+  cbGroup = k;
+  const sel = DataTable.selected('orders-group-' + k).map(Number);
+  const picked = ordersCache.filter(o => sel.includes(o.id) && o.status === 'draft').sort((a, b) => a.id - b.id);
+  cbIds = picked.map(o => o.id);
+  const curs = [...new Set(picked.map(o => o.currency || 'AED'))];
+  const named = picked.map(o => o.supplier).filter(s => s && !/supplier to confirm/i.test(s));
+  document.getElementById('cb-sub').innerHTML = `${picked.map(o => `<span class="mono">${esc(o.po_number)}</span> ${esc(o.supplier)}`).join(' · ')}<br>
+    All lines go on <strong>${esc(picked[0].po_number)}</strong>; the other ${picked.length - 1} draft${picked.length > 2 ? 's are' : ' is'} removed.`
+    + (curs.length > 1 ? `<br><span class="overdue-text">These are in different currencies (${curs.join(', ')}). Only orders in the same currency can be combined.</span>` : '');
+  const inp = document.getElementById('cb-supplier');
+  inp.value = named[0] || '';
+  document.getElementById('cb-save').disabled = curs.length > 1;
+  document.getElementById('cb-overlay').classList.add('open');
+  setTimeout(() => inp.focus(), 50);
+}
+function closeCombine() { document.getElementById('cb-overlay').classList.remove('open'); }
+async function saveCombine() {
+  const supplier = document.getElementById('cb-supplier').value.trim();
+  if (!supplier) { toast('Type the supplier for the combined order', true); return; }
   try {
-    const made = await api(`/orders/from-quotation/${qid}?missing=1`, { method: 'POST' });
-    toast(`${made.length} draft order${made.length === 1 ? '' : 's'} made for the items not ordered: ${made.map(o => o.supplier).join(', ')}`);
-    noShown.delete(qid);
-    setTab('draft');
+    const po = await api('/orders/combine', { method: 'POST', body: JSON.stringify({ ids: cbIds, supplier }) });
+    closeCombine();
+    DataTable.clearSelection('orders-group-' + cbGroup);
+    toast(`Combined into ${po.po_number} · ${po.supplier}`);
+    loadSuppliers();
     await loadOrders();
-    if (made.length) openOrderById(made[0].id);
+    openOrderById(po.id);
   } catch (err) { toast(err.message, true); }
 }
 
@@ -405,12 +459,16 @@ function renderOrders() {
         ${k && addHref ? `<a class="btn btn-ghost btn-sm" href="${addHref}">+ Order</a>` : ''}</div></div>
       ${k && !byQuote ? `<div id="po-strip-${k}">${poStrip(k)}</div>` : ''}
       ${nos.map(n => noRow(n, false, byQuote)).join('')}
+      ${list.filter(o => o.status === 'draft').length > 1 ? `<div class="bulk-bar cb-bar" id="cb-${k}" hidden></div>` : ''}
       ${list.length ? `<div id="og-${k}"></div>` : ''}</div>`;
   }).join('');
   if (poOpen !== null) poWireDrop(poOpen);
   keys.filter(k => groups.get(k).length).forEach(k => DataTable.render({
     containerId: 'og-' + k,
     storageKey: 'orders-group-' + k,
+    // Several drafts in a group: tick them to combine into one order
+    select: groups.get(k).filter(o => o.status === 'draft').length > 1
+      ? { id: o => o.id, onChange: ids => combineBar(k, ids) } : null,
     emptyMessage: 'No orders here.',
     columns: [
       { key: 'po', label: 'PO #', value: o => o.po_number, render: o => `<a href="#" class="panel-link mono nowrap" onclick="openOrderById(${o.id}); return false;">${esc(o.po_number)}</a>` },
@@ -866,8 +924,51 @@ async function openFromQuote(preselect) {
   const sorted = [...quotesList].sort((a, b) => (b.status === 'accepted') - (a.status === 'accepted'));
   document.getElementById('fq-quote').innerHTML = sorted.map(q =>
     `<option value="${q.id}" ${q.id === preselect ? 'selected' : ''}>${esc(q.quote_number)} (${q.status})${esc(projName(q.project_id))}</option>`).join('');
+  document.getElementById('fq-miss').checked = true;
   updateFqNote();
   document.getElementById('fq-overlay').classList.add('open');
+}
+let fqPlan = [];
+async function loadFqPlan() {
+  const id = parseInt(document.getElementById('fq-quote').value);
+  const box = document.getElementById('fq-groups');
+  box.innerHTML = '<p class="muted-note">Loading…</p>';
+  try { fqPlan = await api(`/orders/from-quotation/${id}/plan${fqMissing() ? '?missing=1' : ''}`, { method: 'POST' }); }
+  catch (err) { box.innerHTML = `<p class="muted-note overdue-text">${esc(err.message)}</p>`; fqPlan = []; fqCount(); return; }
+  if (!fqPlan.length) { box.innerHTML = '<p class="muted-note">Everything on this quotation is ordered already.</p>'; fqCount(); return; }
+  box.innerHTML = `<div class="fq-head"><span>Supplier</span>
+      ${fqPlan.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="fqSameForAll()">Same supplier for all</button>' : ''}</div>
+    <div class="fq-list">${fqPlan.map((g, i) => `
+      <div class="fq-g">
+        <div class="fq-g-top">
+          <input class="fq-sup" data-i="${i}" list="supplier-list" value="${esc(g.supplier === 'Supplier to confirm' ? '' : g.supplier)}" placeholder="Supplier to confirm">
+          <span class="fq-meta">${g.currency} · ${g.lines.length} line${g.lines.length === 1 ? '' : 's'} · ${money(g.value, g.currency)}</span>
+        </div>
+        <div class="fq-items">${g.lines.slice(0, 4).map(l => `${esc(l.text)} <span class="muted">×${l.qty}</span>`).join(' · ')}${g.lines.length > 4 ? ` <span class="muted">+${g.lines.length - 4} more</span>` : ''}</div>
+      </div>`).join('')}</div>
+    <label class="inline-check fq-remember"><input type="checkbox" id="fq-remember" checked> Save as the usual supplier of these products (next time they group by themselves)</label>`;
+  box.querySelectorAll('.fq-sup').forEach(x => x.addEventListener('input', fqCount));
+  fqCount();
+}
+function fqMissing() { return !document.getElementById('fq-miss-wrap').hidden && document.getElementById('fq-miss').checked; }
+function fqChoices() {
+  const out = {};
+  document.querySelectorAll('.fq-sup').forEach(x => { out[fqPlan[x.dataset.i].key] = x.value.trim() || 'Supplier to confirm'; });
+  return out;
+}
+function fqCount() {
+  const ch = fqChoices();
+  const n = new Set(fqPlan.map(g => `${(ch[g.key] || g.supplier).toLowerCase()}|${g.currency}`)).size;
+  const btn = document.getElementById('fq-save');
+  btn.disabled = !n;
+  btn.textContent = n === 1 ? 'Create 1 order' : `Create ${n} orders`;
+}
+function fqSameForAll() {
+  const ins = [...document.querySelectorAll('.fq-sup')];
+  const v = (ins.find(x => x.value.trim()) || {}).value || '';
+  if (!v) { toast('Type the supplier in the first box first', true); ins[0].focus(); return; }
+  ins.forEach(x => { x.value = v; });
+  fqCount();
 }
 function updateFqNote() {
   const id = parseInt(document.getElementById('fq-quote').value);
@@ -878,15 +979,19 @@ function updateFqNote() {
   document.getElementById('fq-note').innerHTML = existing.length
     ? `<span class="overdue-text">Already ordered from this quotation: ${existing.map(o => esc(o.po_number)).join(', ')}.</span> ${no ? `${no.missing_qty} pcs still not ordered.` : 'Nothing left to order.'}`
     : '';
+  loadFqPlan();
 }
 function closeFromQuote() { document.getElementById('fq-overlay').classList.remove('open'); }
 document.getElementById('fq-quote').addEventListener('change', updateFqNote);
+document.getElementById('fq-miss').addEventListener('change', loadFqPlan);
 document.getElementById('from-quote-btn').addEventListener('click', () => openFromQuote());
 document.getElementById('fq-save').addEventListener('click', async () => {
   const id = parseInt(document.getElementById('fq-quote').value);
   try {
-    const miss = !document.getElementById('fq-miss-wrap').hidden && document.getElementById('fq-miss').checked;
-    const made = await api(`/orders/from-quotation/${id}${miss ? '?missing=1' : ''}`, { method: 'POST' });
+    const rem = document.getElementById('fq-remember');
+    const made = await api(`/orders/from-quotation/${id}${fqMissing() ? '?missing=1' : ''}`, { method: 'POST',
+      body: JSON.stringify({ suppliers: fqChoices(), remember: !!(rem && rem.checked) }) });
+    loadSuppliers();
     closeFromQuote();
     toast(`${made.length} draft order${made.length === 1 ? '' : 's'} created: ${made.map(o => o.supplier).join(', ')}`);
     setTab('draft');
