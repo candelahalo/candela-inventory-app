@@ -1436,3 +1436,13 @@ table.dt td .dt-name { display: block; min-width: 150px; }
 .fq-remember { margin-top: 10px; font-size: 13px; color: var(--ink); }
 .cb-bar { margin: 4px 0 8px; }
 .cb-bar .cb-note { color: #C9C2B3; }
+/* Documents: expiry status */
+.doc-sum { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 16px; }
+.doc-sum .chip { cursor: default; }
+.doc-sum .chip:hover { transform: none; border-color: var(--line); }
+.chip.green .chip-n { background: #E5EFE6; color: #3E7248; }
+.badge.doc-expired { background: #F7E2DC; color: var(--red); }
+.badge.doc-due { background: #FBEFDB; color: var(--amber-deep); }
+.badge.doc-ok { background: #E5EFE6; color: #3E7248; }
+.modal-card.doc-card { width: min(720px, calc(100vw - 32px)); max-width: none; }
+.pl-dot.amber { background: var(--amber); }

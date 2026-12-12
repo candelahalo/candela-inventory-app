@@ -25,12 +25,14 @@ BACKUP_TABLES = [
     ("customers", models.Customer),
     ("projects", models.Project),
     ("project_status_history", models.ProjectStatusHistory),
+    ("client_po_files", models.ClientPoFile),
     ("quotations", models.Quotation),
     ("quotation_items", models.QuotationItem),
     ("purchase_orders", models.PurchaseOrder),
     ("purchase_order_items", models.PurchaseOrderItem),
     ("datasheets", models.Datasheet),
     ("activity_log", models.ActivityLog),
+    ("company_documents", models.CompanyDocument),
 ]
 
 
@@ -147,6 +149,8 @@ def restore_backup(backup_id: int, db: Session = Depends(get_db),
                 val = row[col.name]
                 if val is not None and str(col.type).startswith("DATETIME"):
                     val = datetime.fromisoformat(val)
+                elif val is not None and str(col.type) == "DATE":
+                    val = date.fromisoformat(val[:10])
                 clean[col.name] = val
             db.add(model(**clean))
             restored += 1

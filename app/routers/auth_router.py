@@ -67,7 +67,7 @@ def list_users(db: Session = Depends(get_db), user: models.User = Depends(auth.r
 @router.get("/users/screens")
 def list_screens(user: models.User = Depends(auth.require_admin)):
     """The screens that can be granted, and each role's default set."""
-    return {"all_screens": auth.ALL_SCREENS, "roles": auth.ROLE_DEFAULTS}
+    return {"all_screens": [s for s in auth.ALL_SCREENS if s != "documents"], "roles": auth.ROLE_DEFAULTS}
 
 
 @router.post("/users", response_model=schemas.UserOut)

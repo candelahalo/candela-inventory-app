@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{% block title %}Candela{% endblock %} — Operations</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="/static/style.css?v=137">
+<link rel="stylesheet" href="/static/style.css?v=138">
 </head>
 <body class="page-{{ active or 'default' }}">
 <script>
@@ -26,6 +26,7 @@
       <a href="/stock" data-screen="stock" class="{{ 'active' if active == 'stock' else '' }}">Stock</a>
       <a href="/products" data-screen="products" class="{{ 'active' if active == 'products' else '' }}">Products</a>
       <a href="/customers" data-screen="customers" class="{{ 'active' if active == 'customers' else '' }}">Customers</a>
+      <a href="/documents" data-screen="documents" class="{{ 'active' if active == 'documents' else '' }}">Documents</a>
       <a href="/activity" data-screen="activity" class="{{ 'active' if active == 'activity' else '' }}">Activity</a>
       <a href="/settings" data-screen="settings" class="{{ 'active' if active == 'settings' else '' }}">Settings</a>
     </nav>
@@ -38,8 +39,8 @@
     {% block content %}{% endblock %}
   </main>
 </div>
-<script src="/static/app.js?v=137"></script>
-<script src="/static/datatable.js?v=137"></script>
+<script src="/static/app.js?v=138"></script>
+<script src="/static/datatable.js?v=138"></script>
 {% block script %}{% endblock %}
 </body>
 </html>

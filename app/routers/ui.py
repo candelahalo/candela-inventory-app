@@ -70,6 +70,11 @@ def ui_settings(request: Request):
     return templates.TemplateResponse("settings.html", {"request": request, "active": "settings"})
 
 
+@router.get("/documents")
+def ui_documents(request: Request):
+    return templates.TemplateResponse("documents.html", {"request": request, "active": "documents"})
+
+
 @router.get("/activity")
 def ui_activity(request: Request):
     return templates.TemplateResponse("activity.html", {"request": request, "active": "activity"})

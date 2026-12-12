@@ -3,7 +3,7 @@ import enum
 from datetime import datetime
 
 from sqlalchemy import (
-    JSON, Column, Integer, String, Float, DateTime, ForeignKey, Text, Enum, Boolean
+    JSON, Column, Integer, String, Float, Date, DateTime, ForeignKey, Text, Enum, Boolean
 )
 from sqlalchemy.orm import relationship
 
@@ -653,3 +653,25 @@ class ClientPoFile(Base):
     size = Column(Integer)
     uploaded_by = Column(String(80))
     uploaded_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CompanyDocument(Base):
+    """A document that expires: company (trade licence, VAT, insurance...),
+    staff (visa, Emirates ID, passport...) or vehicle (registration,
+    insurance). Admin only. The file is kept outside the public folder."""
+    __tablename__ = "company_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category = Column(String(20), nullable=False, default="company", index=True)  # company / staff / vehicle
+    doc_type = Column(String(120), nullable=False)   # Trade Licence, Residence Visa, Mulkiya...
+    holder = Column(String(255))                     # company, staff name or vehicle plate
+    number = Column(String(120))
+    issue_date = Column(Date)
+    expiry_date = Column(Date, index=True)           # empty: doesn't expire
+    remind_days = Column(Integer, nullable=False, default=30, server_default="30")
+    notes = Column(Text)
+    filename = Column(String(255))
+    path = Column(String(500))
+    updated_by = Column(String(80))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

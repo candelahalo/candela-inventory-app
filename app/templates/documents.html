@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Documents{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Documents</h1>
+    <p>Company, staff and vehicle documents with expiry dates. Reminders start before each one expires.</p>
+  </div>
+  <div class="head-actions"><button class="btn" id="add-btn">+ Add document</button></div>
+</div>
+
+<div class="doc-sum" id="doc-sum"></div>
+<div class="tabs" id="doc-tabs" role="tablist"></div>
+<div class="panel"><div id="doc-table"></div></div>
+
+<!-- Add / edit / renew -->
+<div id="doc-overlay" class="modal-overlay" onclick="if (event.target === this) closeDoc()">
+  <div class="modal-card doc-card" role="dialog" aria-modal="true" aria-labelledby="doc-title">
+    <h2 id="doc-title">Add a document</h2>
+    <p class="modal-sub" id="doc-sub"></p>
+    <form id="doc-form">
+      <input type="hidden" id="doc-id">
+      <input type="hidden" id="doc-renew">
+      <div class="form-grid">
+        <div class="field"><label>Group</label>
+          <select name="category" id="doc-cat">
+            <option value="company">Company</option>
+            <option value="staff">Staff</option>
+            <option value="vehicle">Vehicle</option>
+          </select></div>
+        <div class="field"><label>Document</label><input name="doc_type" id="doc-type" list="doc-types" required placeholder="e.g. Trade Licence"><datalist id="doc-types"></datalist></div>
+        <div class="field"><label id="doc-holder-lbl">Company</label><input name="holder" id="doc-holder" list="doc-holders"><datalist id="doc-holders"></datalist></div>
+        <div class="field"><label>Number</label><input name="number" placeholder="Licence / ID / plate no."></div>
+        <div class="field"><label>Issue date</label><input name="issue_date" type="date"></div>
+        <div class="field"><label>Expiry date</label><input name="expiry_date" type="date" id="doc-expiry"></div>
+        <div class="field"><label>Remind me (days before expiry)</label><input name="remind_days" type="number" min="0" max="365" value="30"></div>
+        <div class="field"><label id="doc-file-lbl">Scan (PDF, JPG or PNG)</label><input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
+        <div class="field span2"><label>Notes</label><textarea name="notes" rows="2" placeholder="e.g. renew through the PRO; needs Ejari first"></textarea></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" onclick="closeDoc()">Cancel</button>
+        <button type="submit" class="btn" id="doc-save">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const GROUPS = { company: 'Company', staff: 'Staff', vehicle: 'Vehicles' };
+const HOLDER = { company: 'Company', staff: 'Staff name', vehicle: 'Vehicle (plate no.)' };
+const SUGGEST = {
+  company: ['Trade Licence', 'VAT Certificate', 'Chamber of Commerce', 'Establishment Card (Immigration)', 'Establishment Card (MOHRE)',
+            'Tenancy Contract (Ejari)', 'Office Insurance', 'Workmen Compensation Insurance', 'Third Party Liability Insurance',
+            'Civil Defence Certificate', 'ESMA / ECAS Certificate', 'ISO Certificate', 'Bank Guarantee'],
+  staff: ['Passport', 'Residence Visa', 'Emirates ID', 'Labour Card / Work Permit', 'Medical Insurance', 'Driving Licence', 'Labour Contract'],
+  vehicle: ['Registration (Mulkiya)', 'Vehicle Insurance', 'Vehicle Test'],
+};
+const COMPANIES = ['Candela Lighting and Automation LLC', 'Candelaria Light Fittings Trading LLC'];
+let docs = [], activeGroup = 'all';
+const ADMIN = (() => { const s = getSession(); return !!(s && s.role === 'admin'); })();
+
+function stateBadge(d) {
+  if (d.state === 'none') return '<span class="muted">No expiry</span>';
+  const n = Math.abs(d.days_left);
+  const txt = d.state === 'expired' ? `Expired ${n} day${n === 1 ? '' : 's'} ago`
+    : d.days_left === 0 ? 'Expires today' : `${d.days_left} day${d.days_left === 1 ? '' : 's'} left`;
+  return `<span class="badge doc-${d.state}">${txt}</span>`;
+}
+
+function renderSum() {
+  const c = s => docs.filter(d => d.state === s).length;
+  const chips = [
+    { n: c('expired'), label: 'expired', cls: 'red' },
+    { n: c('due'), label: 'expiring soon', cls: 'amber' },
+    { n: c('ok') + c('none'), label: 'valid', cls: 'green' },
+  ];
+  document.getElementById('doc-sum').innerHTML = chips.map(x =>
+    `<span class="chip ${x.cls} ${x.n ? '' : 'zero'}"><span class="chip-n">${x.n}</span><span class="chip-l">${x.label}</span></span>`).join('');
+}
+
+function render() {
+  renderSum();
+  const tabs = ['all', 'company', 'staff', 'vehicle'];
+  document.getElementById('doc-tabs').innerHTML = tabs.map(t => {
+    const list = docs.filter(d => t === 'all' || d.category === t);
+    const warn = list.filter(d => d.state === 'expired' || d.state === 'due').length;
+    return `<button type="button" class="tab${t === activeGroup ? ' active' : ''}" role="tab" onclick="setGroup('${t}')">
+      ${t === 'all' ? 'All' : GROUPS[t]} <span class="tab-count${warn ? ' warn' : ''}">${warn ? warn + ' due' : list.length}</span></button>`;
+  }).join('');
+  DataTable.render({
+    containerId: 'doc-table',
+    storageKey: 'documents',
+    rows: docs.filter(d => activeGroup === 'all' || d.category === activeGroup),
+    emptyMessage: docs.length ? 'Nothing in this group.' : 'No documents yet. Add the trade licence first.',
+    columns: [
+      { key: 'doc', label: 'Document', value: d => d.doc_type,
+        render: d => `<a href="#" class="panel-link" onclick="editDoc(${d.id}); return false;">${esc(d.doc_type)}</a>${activeGroup === 'all' ? `<div class="sub">${GROUPS[d.category]}</div>` : ''}` },
+      { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') },
+      { key: 'number', label: 'Number', value: d => d.number || '', render: d => d.number ? `<span class="mono">${esc(d.number)}</span>` : '—' },
+      { key: 'expiry', label: 'Expiry', value: d => d.expiry_date || '9999', render: d => `<span class="nowrap">${fmtDate(d.expiry_date)}</span>` },
+      { key: 'left', label: 'Status', value: d => d.days_left == null ? 99999 : d.days_left, render: stateBadge },
+      { key: 'file', label: 'Scan', value: d => d.filename || '',
+        render: d => d.filename ? `<a href="#" class="po-file" onclick="openFile(${d.id}); return false;" title="${esc(d.filename)}">📎 Open</a>` : '<span class="muted">—</span>' },
+    ],
+    actions: d => `
+      ${d.state === 'expired' || d.state === 'due' ? `<button class="btn btn-sm" onclick="renewDoc(${d.id})">Renew</button>` : ''}
+      <button class="btn btn-ghost btn-sm" onclick="editDoc(${d.id})">Edit</button>
+      <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteDoc(${d.id})">Delete</button>`,
+  });
+}
+function setGroup(g) { activeGroup = g; history.replaceState(null, '', g === 'all' ? location.pathname : '#group=' + g); render(); }
+
+function fillLists() {
+  const cat = document.getElementById('doc-cat').value;
+  document.getElementById('doc-types').innerHTML = SUGGEST[cat].map(x => `<option value="${esc(x)}">`).join('');
+  const holders = [...new Set([...(cat === 'company' ? COMPANIES : []), ...docs.filter(d => d.category === cat && d.holder).map(d => d.holder)])];
+  document.getElementById('doc-holders').innerHTML = holders.map(x => `<option value="${esc(x)}">`).join('');
+  document.getElementById('doc-holder-lbl').textContent = HOLDER[cat];
+}
+document.getElementById('doc-cat').addEventListener('change', fillLists);
+
+function openDoc(d, renew) {
+  const f = document.getElementById('doc-form');
+  f.reset();
+  document.getElementById('doc-id').value = d ? d.id : '';
+  document.getElementById('doc-renew').value = renew ? '1' : '';
+  f.category.value = d ? d.category : (activeGroup === 'all' ? 'company' : activeGroup);
+  fillLists();
+  if (d) {
+    f.doc_type.value = d.doc_type; f.holder.value = d.holder || ''; f.number.value = d.number || '';
+    f.issue_date.value = renew ? '' : (d.issue_date || ''); f.expiry_date.value = renew ? '' : (d.expiry_date || '');
+    f.remind_days.value = d.remind_days; f.notes.value = d.notes || '';
+  } else if (f.category.value === 'company') {
+    f.holder.value = COMPANIES[0];
+  }
+  document.getElementById('doc-title').textContent = renew ? `Renew: ${d.doc_type}` : d ? 'Edit document' : 'Add a document';
+  document.getElementById('doc-sub').innerHTML = renew
+    ? `Was valid until <strong>${fmtDate(d.expiry_date)}</strong>. Enter the new dates and upload the new copy; it replaces the old one.`
+    : d && d.filename ? `Scan on file: <strong>${esc(d.filename)}</strong>. Choose a file only to replace it.` : '';
+  document.getElementById('doc-file-lbl').textContent = renew ? 'New scan (PDF, JPG or PNG)' : 'Scan (PDF, JPG or PNG)';
+  document.getElementById('doc-save').textContent = renew ? 'Save renewal' : 'Save';
+  document.getElementById('doc-overlay').classList.add('open');
+  setTimeout(() => (renew ? f.expiry_date : f.doc_type).focus(), 50);
+}
+function closeDoc() { document.getElementById('doc-overlay').classList.remove('open'); }
+const editDoc = id => openDoc(docs.find(d => d.id === id), false);
+const renewDoc = id => openDoc(docs.find(d => d.id === id), true);
+document.getElementById('add-btn').addEventListener('click', () => openDoc(null, false));
+
+document.getElementById('doc-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, id = document.getElementById('doc-id').value, renew = !!document.getElementById('doc-renew').value;
+  if (renew && !f.expiry_date.value) { toast('Enter the new expiry date', true); f.expiry_date.focus(); return; }
+  const fd = new FormData(f);
+  if (!f.file.files.length) fd.delete('file');
+  if (renew) fd.append('renew', 'true');
+  const btn = document.getElementById('doc-save');
+  btn.disabled = true;
+  try {
+    const res = await fetch(id ? `/documents/${id}` : '/documents/', { method: id ? 'PUT' : 'POST', headers: authHeaders(), body: fd });
+    if (res.status === 401) { signOut(); return; }
+    if (!res.ok) { let m = res.statusText; try { const j = await res.json(); m = typeof j.detail === 'string' ? j.detail : 'Check the fields'; } catch (x) {} throw new Error(m); }
+    closeDoc();
+    toast(renew ? 'Renewal saved' : id ? 'Document updated' : 'Document added');
+    await load();
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});
+
+async function deleteDoc(id) {
+  const d = docs.find(x => x.id === id);
+  if (!confirm(`Delete "${d.doc_type}${d.holder ? ' — ' + d.holder : ''}" and its scan? This can't be undone.`)) return;
+  try { await api('/documents/' + id, { method: 'DELETE' }); toast('Document deleted'); await load(); }
+  catch (err) { toast(err.message, true); }
+}
+function openFile(id) { withDownloadToken('preview', t => `/documents/${id}/file?token=${t}`); }
+
+async function load() {
+  docs = await api('/documents/');
+  render();
+}
+(async () => {
+  if (!ADMIN) {
+    document.querySelector('.content').innerHTML = '<div class="panel"><p>Documents are for admins only.</p></div>';
+    return;
+  }
+  const g = new URLSearchParams(location.hash.slice(1)).get('group');
+  if (GROUPS[g]) activeGroup = g;
+  try { await load(); } catch (err) { toast('Could not load documents: ' + err.message, true); }
+})();
+</script>
+{% endblock %}

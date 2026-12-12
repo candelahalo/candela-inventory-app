@@ -54,7 +54,7 @@ function short(v) {
 const sum = (t, keys, f) => keys.reduce((a, k) => a + (t[k] ? t[k][f] : 0), 0);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-let attention = [], notOrdered = [], listOpen = '';
+let attention = [], notOrdered = [], docAlerts = null, listOpen = '';
 
 function renderHero(board) {
   const t = board.totals;
@@ -67,8 +67,8 @@ function renderHero(board) {
   set('h-done-n', plural(t.closed.count, 'project'));
 }
 
-function renderPulse(awaiting, lowStock, att, no) {
-  attention = att.items; notOrdered = no;
+function renderPulse(awaiting, lowStock, att, no, docs) {
+  attention = att.items; notOrdered = no; docAlerts = docs;
   const noQty = no.reduce((a, n) => a + n.missing_qty, 0);
   const urgent = att.items.filter(i => i.priority === 1).length;
   const chips = [
@@ -78,6 +78,9 @@ function renderPulse(awaiting, lowStock, att, no) {
       title: `${noQty} pcs on accepted quotations not ordered from suppliers yet` },
     { n: lowStock, label: 'low stock', href: '/stock', cls: lowStock ? 'red' : 'grey' },
   ];
+  // Admins: company / staff / vehicle documents expired or due for renewal
+  if (docs) chips.push({ n: docs.items.length, label: docs.expired ? `document${docs.items.length === 1 ? '' : 's'} expired / expiring` : `document${docs.items.length === 1 ? '' : 's'} expiring`,
+    toggle: 'docs', cls: docs.expired ? 'red' : (docs.items.length ? 'amber' : 'grey') });
   document.getElementById('pulse').innerHTML = chips.map(c => c.toggle
     ? `<button type="button" class="chip ${c.cls} ${c.n ? '' : 'zero'}" onclick="toggleList('${c.toggle}')" ${c.n ? '' : 'disabled'} title="${c.title || ''}">
          <span class="chip-n">${c.n}</span><span class="chip-l">${c.label}</span>${c.n ? '<span class="chip-caret">▾</span>' : ''}</button>`
@@ -91,6 +94,15 @@ function toggleList(which) {
   listOpen = open ? which : '';
   el.classList.toggle('open', open);
   if (!open) return;
+  if (which === 'docs') {
+    el.innerHTML = docAlerts.items.map(d => {
+      const n = Math.abs(d.days_left);
+      const when = d.state === 'expired' ? `expired ${n} day${n === 1 ? '' : 's'} ago` : d.days_left === 0 ? 'expires today' : `${d.days_left} day${d.days_left === 1 ? '' : 's'} left`;
+      return `<a class="pl-item" href="/documents"><span class="pl-dot ${d.state === 'expired' ? 'red' : 'amber'}"></span>
+        <span><strong>${esc(d.doc_type)}</strong>${d.holder ? ' · ' + esc(d.holder) : ''} · ${when}</span></a>`;
+    }).join('') + `<a class="pl-item pl-more" href="/documents">Open Documents →</a>`;
+    return;
+  }
   el.innerHTML = which === 'no'
     ? notOrdered.map(n => `
       <a class="pl-item" href="/orders?notordered=1"><span class="pl-dot red"></span>
@@ -141,12 +153,13 @@ function renderFlows(board) {
 
 (async () => {
   try {
-    const [board, quotations, lowStock, att, no] = await Promise.all([
+    const [board, quotations, lowStock, att, no, docs] = await Promise.all([
       api('/projects/board/summary'), api('/quotations/'), api('/stock/low-stock'), api('/projects/board/attention'),
       api('/orders/not-ordered').catch(() => []),
+      api('/documents/alerts').catch(() => null),
     ]);
     renderHero(board);
-    renderPulse(quotations.filter(q => q.status === 'sent').length, lowStock.length, att, no);
+    renderPulse(quotations.filter(q => q.status === 'sent').length, lowStock.length, att, no, docs);
     renderFlows(board);
   } catch (e) {
     toast('Could not load dashboard: ' + e.message, true);
