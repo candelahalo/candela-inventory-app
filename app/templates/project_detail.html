@@ -175,6 +175,7 @@
 const projectId = {{ project_id }};
 document.getElementById('report-btns').innerHTML = reportButtons('project/' + projectId);
 document.getElementById('new-quote-btn').href = '/quotations?new=1&project=' + projectId;
+if ((getSession() || {}).role === 'admin') document.getElementById('edit-btn').insertAdjacentHTML('beforebegin', `<a class="btn btn-ghost" href="/costing?project=${projectId}">Costing</a> `);
 const STAGES = ['enquiry','quoted','approved','ordered','delivered','installed','commissioned','closed'];
 const AUTOMATION_ONLY = ['installed', 'commissioned'];
 const ST_LABEL = { draft: 'Draft', sent: 'Sent', accepted: 'Accepted', rejected: 'Rejected' };

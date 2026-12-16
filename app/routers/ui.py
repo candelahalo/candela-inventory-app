@@ -45,6 +45,16 @@ def ui_orders(request: Request):
     return templates.TemplateResponse("orders.html", {"request": request, "active": "orders"})
 
 
+@router.get("/shipments")
+def ui_shipments(request: Request):
+    return templates.TemplateResponse("shipments.html", {"request": request, "active": "shipments"})
+
+
+@router.get("/costing")
+def ui_costing(request: Request):
+    return templates.TemplateResponse("costing.html", {"request": request, "active": "costing"})
+
+
 @router.get("/stock")
 def ui_stock(request: Request):
     return templates.TemplateResponse("stock.html", {"request": request, "active": "stock"})

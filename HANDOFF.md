@@ -45,6 +45,12 @@ Pillow + numpy for image processing.
 - **Projects** — 8-stage pipeline: Enquiry → Quoted → Approved → Ordered →
   Delivered → Installed → Commissioned → Closed, with full status timeline and a
   Kanban board on the dashboard
+- **Shipments** — freight, customs and clearance entered once and split between
+  the supplier orders (and projects) in the consignment, by value or weight;
+  its dates and tracking are copied onto those orders
+- **Project costing** (admin only) — expected cost (quotation) against actual
+  cost (orders at the rate paid + shipping share), spares and forecast profit.
+  Worked out live in `app/costing.py`, nothing is stored
 - **Datasheets** — manufacturer PDF spec sheets, filterable, preview + download
 - **Activity** — audit trail of every create/update/delete
 

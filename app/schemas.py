@@ -411,6 +411,7 @@ class PurchaseOrderIn(BaseModel):
     order_date: Optional[datetime] = None
     expected_date: Optional[datetime] = None  # ETA arrival
     currency: str = "AED"
+    exchange_rate: Optional[float] = None  # AED paid per unit; empty = rate in Settings
     notes: Optional[str] = None
     payment_terms: Optional[str] = None
     advance_paid_date: Optional[datetime] = None
@@ -459,6 +460,8 @@ class PurchaseOrderOut(BaseModel):
     expected_date: Optional[datetime]
     received_date: Optional[datetime]
     currency: Optional[str]
+    exchange_rate: Optional[float] = None
+    shipment_id: Optional[int] = None
     notes: Optional[str]
     created_at: datetime
     payment_terms: Optional[str] = None

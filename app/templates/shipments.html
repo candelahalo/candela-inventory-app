@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Shipments{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Shipments</h1>
+    <p>Enter freight and customs once. The cost is split between the orders and projects in the shipment.</p>
+  </div>
+  <div class="head-actions"><button class="btn" id="add-btn">+ New shipment</button></div>
+</div>
+
+<div class="lock-note late" id="free-note" hidden></div>
+<div class="panel"><div id="ship-table"></div></div>
+
+<div id="sh-overlay" class="modal-overlay">
+  <div class="modal-card sh-card" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+    <h2 id="sh-title">New shipment</h2>
+    <p class="modal-sub">All amounts in AED, without VAT. Dates and tracking go onto every order ticked here.</p>
+    <form id="sh-form" autocomplete="off">
+      <h3 class="po-sec">1 · Orders in this shipment</h3>
+      <div class="sh-orders" id="sh-orders"></div>
+
+      <h3 class="po-sec">2 · Costs</h3>
+      <div class="form-grid sh-grid3">
+        <div class="field"><label for="f-freight">Freight</label><input id="f-freight" name="freight_cost" type="number" step="0.01" min="0" placeholder="Empty = not known yet"></div>
+        <div class="field"><label for="f-customs">Customs duty</label><input id="f-customs" name="customs_cost" type="number" step="0.01" min="0"></div>
+        <div class="field"><label for="f-clear">Clearance and other</label><input id="f-clear" name="clearance_cost" type="number" step="0.01" min="0"></div>
+        <div class="field"><label for="f-split">Split freight by</label>
+          <select id="f-split" name="split_by"><option value="value">Goods value</option><option value="weight">Weight or CBM</option></select></div>
+        <div class="field"><label for="f-duty">Customs estimate (%)</label><input id="f-duty" name="duty_pct" type="number" step="0.1" min="0" max="100" value="5"></div>
+        <div class="field"><label for="f-fref">Forwarder's invoice no.</label><input id="f-fref" name="freight_ref" maxlength="120"></div>
+      </div>
+
+      <h3 class="po-sec">3 · Tracking</h3>
+      <div class="form-grid sh-grid3">
+        <div class="field"><label for="f-fwd">Forwarder / courier</label><input id="f-fwd" name="forwarder" maxlength="255"></div>
+        <div class="field"><label for="f-awb">AWB / B/L / tracking no.</label><input id="f-awb" name="tracking_no" maxlength="120"></div>
+        <div class="field"><label for="f-boe">Bill of entry no.</label><input id="f-boe" name="customs_ref" maxlength="120"></div>
+        <div class="field"><label for="f-disp">Dispatched on</label><input id="f-disp" name="dispatch_date" type="date"></div>
+        <div class="field"><label for="f-eta">ETA (arrival in UAE)</label><input id="f-eta" name="expected_date" type="date"></div>
+        <div class="field"><label for="f-arr">Arrived on</label><input id="f-arr" name="arrived_date" type="date"></div>
+        <div class="field"><label for="f-clr">Customs cleared on</label><input id="f-clr" name="cleared_date" type="date"></div>
+      </div>
+
+      <details class="sh-other" id="sh-other">
+        <summary>Goods in this shipment that are not in the app</summary>
+        <div class="form-grid sh-grid3">
+          <div class="field"><label for="f-on">What they are</label><input id="f-on" name="other_note" maxlength="255" placeholder="e.g. GAP project"></div>
+          <div class="field"><label for="f-ov">Goods value (AED)</label><input id="f-ov" name="other_value" type="number" step="0.01" min="0"></div>
+          <div class="field"><label for="f-ow">Weight or CBM</label><input id="f-ow" name="other_weight" type="number" step="0.001" min="0"></div>
+        </div>
+      </details>
+      <div class="field" style="margin-top:14px;"><label for="f-notes">Notes</label><textarea id="f-notes" name="notes" rows="2"></textarea></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" onclick="closeShip()">Cancel</button>
+        <button type="submit" class="btn" id="sh-save">Save shipment</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+const esc = s => escHtml(s == null ? '' : s);
+const NUMS = ['freight_cost', 'customs_cost', 'clearance_cost', 'duty_pct', 'other_value', 'other_weight'];
+const TEXTS = ['freight_ref', 'forwarder', 'tracking_no', 'customs_ref', 'other_note', 'notes', 'split_by'];
+const DATES = ['dispatch_date', 'expected_date', 'arrived_date', 'cleared_date'];
+const STAGE = { ready: 'Not shipped', shipped: 'In transit', arrived: 'Arrived', cleared: 'Customs cleared', received: 'In stock' };
+const form = document.getElementById('sh-form');
+let shipments = [], free = [], editing = null;
+
+function render() {
+  const note = document.getElementById('free-note');
+  note.hidden = !free.length;
+  note.innerHTML = free.length ? `<strong>${free.length} order${free.length === 1 ? '' : 's'} from abroad not in a shipment:</strong> ${free.map(o => esc(o.po_number + ' ' + o.supplier)).join(', ')}` : '';
+  DataTable.render({
+    containerId: 'ship-table', storageKey: 'shipments', rows: shipments,
+    emptyMessage: 'No shipments yet. Add one and tick the orders travelling together.',
+    columns: [
+      { key: 'num', label: 'Shipment', value: s => s.shipment_number,
+        render: s => `<a href="#" class="panel-link" onclick="editShip(${s.id}); return false;">${esc(s.shipment_number)}</a><div class="sub">${esc(s.forwarder || '')}${s.tracking_no ? ' · ' + esc(s.tracking_no) : ''}</div>` },
+      { key: 'orders', label: 'Orders', value: s => s.orders.map(o => o.po_number).join(),
+        render: s => s.orders.map(o => `<div class="nowrap">${esc(o.po_number)} <span class="muted">${esc(o.supplier)}</span></div>`).join('') || '—' },
+      { key: 'stage', label: 'Stage', value: s => s.stage,
+        render: s => `<span class="badge po-${s.stage}">${STAGE[s.stage]}</span>${s.late ? ' <span class="badge low">Late</span>' : ''}<div class="sub nowrap">${s.arrived_date ? 'Arrived ' + fmtDate(s.arrived_date) : s.expected_date ? 'ETA ' + fmtDate(s.expected_date) : 'No ETA'}</div>` },
+      { key: 'cost', label: 'Shipping cost', numeric: true, value: s => s.total,
+        render: s => `<span class="nowrap">${fmtMoney(s.total)}</span><div class="sub nowrap">customs ${fmtNum(s.customs, 2)}${s.customs_estimated ? ' (est.)' : ''}</div>` },
+      { key: 'split', label: 'Split by project', value: s => s.projects.map(p => p.name).join(),
+        render: s => s.projects.map(p => `<div class="sh-split"><span>${esc(p.name)}</span><span>${fmtNum(p.share, 2)}</span></div>`).join('') },
+      { key: 'warn', label: 'To complete', value: s => s.warnings.length,
+        render: s => s.warnings.length ? s.warnings.map(w => `<div class="sh-warn">${esc(w)}</div>`).join('') : '<span class="sd-ok">Complete</span>' },
+    ],
+    actions: s => `<button class="btn btn-ghost btn-sm" onclick="editShip(${s.id})">Edit</button>
+      <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteShip(${s.id})">Delete</button>`,
+  });
+}
+
+function renderOrders() {
+  const picked = new Map((editing ? editing.orders : []).map(o => [o.id, o]));
+  const list = [...(editing ? editing.orders : []), ...free];
+  document.getElementById('sh-orders').innerHTML = list.length ? list.map(o => `
+    <div class="sh-order"><label><input type="checkbox" value="${o.id}" ${picked.has(o.id) ? 'checked' : ''}>
+      <span><strong>${esc(o.po_number)}</strong> ${esc(o.supplier)}${o.supplier_ref ? ` <span class="muted">${esc(o.supplier_ref)}</span>` : ''}
+      <span class="sub">${esc(o.project)} · ${esc(o.currency)} ${fmtNum(o.value, 2)}</span></span></label>
+      <input class="sh-w" type="number" step="0.001" min="0" placeholder="Weight / CBM" aria-label="Weight or CBM of ${esc(o.po_number)}" value="${o.weight || ''}"></div>`).join('')
+    : '<p class="muted">No placed orders from abroad are waiting. Mark the order as ordered first on the Orders page.</p>';
+  syncSplit();
+}
+function syncSplit() { document.getElementById('sh-orders').classList.toggle('by-value', form.split_by.value !== 'weight'); }
+form.split_by.addEventListener('change', syncSplit);
+function syncDuty() { form.customs_cost.placeholder = `Empty = estimate at ${form.duty_pct.value || 0}%`; }
+form.duty_pct.addEventListener('input', syncDuty);
+
+// An order's own forwarder and tracking fill the shipment when it is ticked
+document.getElementById('sh-orders').addEventListener('change', e => {
+  if (e.target.type !== 'checkbox' || !e.target.checked) return;
+  const o = free.find(x => x.id === Number(e.target.value));
+  if (!o) return;
+  ['forwarder', 'tracking_no'].forEach(k => { if (!form[k].value && o[k]) form[k].value = o[k]; });
+});
+
+function openShip(s) {
+  editing = s;
+  form.reset();
+  document.getElementById('sh-title').textContent = s ? `Shipment ${s.shipment_number}` : 'New shipment';
+  if (s) {
+    NUMS.forEach(k => { form[k].value = s[k] == null || (k.startsWith('other') && !s[k]) ? '' : s[k]; });
+    TEXTS.forEach(k => { form[k].value = s[k] || ''; });
+    DATES.forEach(k => { form[k].value = s[k] ? s[k].substring(0, 10) : ''; });
+  }
+  document.getElementById('sh-other').open = !!(s && (s.other_value || s.other_note));
+  syncDuty();
+  renderOrders();
+  document.getElementById('sh-overlay').classList.add('open');
+}
+function closeShip() { document.getElementById('sh-overlay').classList.remove('open'); }
+const editShip = id => openShip(shipments.find(s => s.id === id));
+document.getElementById('add-btn').addEventListener('click', () => openShip(null));
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = { orders: [...document.querySelectorAll('.sh-order')].filter(r => r.querySelector('[type=checkbox]').checked)
+    .map(r => ({ id: Number(r.querySelector('[type=checkbox]').value), weight: r.querySelector('.sh-w').value ? Number(r.querySelector('.sh-w').value) : null })) };
+  if (!body.orders.length) { toast('Tick at least one order', true); return; }
+  NUMS.forEach(k => { body[k] = form[k].value === '' ? (['duty_pct', 'other_value', 'other_weight'].includes(k) ? 0 : null) : Number(form[k].value); });
+  TEXTS.forEach(k => { body[k] = form[k].value.trim() || null; });
+  DATES.forEach(k => { body[k] = form[k].value || null; });
+  const btn = document.getElementById('sh-save');
+  btn.disabled = true;
+  try {
+    await api(editing ? '/shipments/' + editing.id : '/shipments/', { method: editing ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    closeShip();
+    toast('Shipment saved');
+    await load();
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});
+
+async function deleteShip(id) {
+  const s = shipments.find(x => x.id === id);
+  if (!confirm(`Delete ${s.shipment_number}? Its freight and customs costs are removed from the projects. The orders stay.`)) return;
+  try { await api('/shipments/' + id, { method: 'DELETE' }); toast('Shipment deleted'); await load(); }
+  catch (err) { toast(err.message, true); }
+}
+
+async function load() {
+  [shipments, free] = await Promise.all([api('/shipments/'), api('/shipments/free-orders')]);
+  render();
+}
+load().catch(err => toast('Could not load shipments: ' + err.message, true));
+</script>
+{% endblock %}

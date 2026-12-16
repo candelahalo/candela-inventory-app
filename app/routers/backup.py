@@ -28,6 +28,7 @@ BACKUP_TABLES = [
     ("client_po_files", models.ClientPoFile),
     ("quotations", models.Quotation),
     ("quotation_items", models.QuotationItem),
+    ("shipments", models.Shipment),
     ("purchase_orders", models.PurchaseOrder),
     ("purchase_order_items", models.PurchaseOrderItem),
     ("datasheets", models.Datasheet),

@@ -35,6 +35,7 @@
       <div class="field"><label>Supplier ref (proforma / order confirmation)</label><input name="supplier_ref" placeholder="Optional"></div>
       <div class="field"><label>For project</label><select name="project_id" id="po-project"></select></div>
       <div class="field"><label>Currency</label><input name="currency" value="AED" maxlength="8"></div>
+      <div class="field"><label>Exchange rate paid (AED for 1)</label><input name="exchange_rate" type="number" step="any" min="0" placeholder="Empty = rate in Settings"></div>
       <div class="field"><label>Order date</label><input name="order_date" type="date"></div>
       <div class="field"><label>Supplier payment terms</label><input name="payment_terms" placeholder="e.g. 50% advance, 50% before dispatch"></div>
       <div class="field"><label>Advance paid on</label><input name="advance_paid_date" type="date"></div>
@@ -624,6 +625,7 @@ function fillForm(o) {
   f.supplier.value = o.supplier;
   f.project_id.value = o.project_id || '';
   f.currency.value = o.currency || 'AED';
+  f.exchange_rate.value = o.exchange_rate || '';
   DATE_FIELDS.forEach(k => { f[k].value = dateInput(o[k]); });
   TEXT_FIELDS.forEach(k => { f[k].value = o[k] || ''; });
   syncShipMode();
@@ -697,6 +699,7 @@ function collect() {
     supplier: f.supplier.value.trim(),
     project_id: parseInt(f.project_id.value) || null,
     currency: f.currency.value.trim() || 'AED',
+    exchange_rate: f.exchange_rate.value ? Number(f.exchange_rate.value) : null,
     cancelled: !!(openOrder && openOrder.status === 'cancelled'),
     items,
   };

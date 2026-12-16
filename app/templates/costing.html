@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Project costing{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 id="c-title">Project costing</h1>
+    <p id="c-sub">Expected against actual cost and profit. AED, without VAT.</p>
+  </div>
+  <div class="head-actions" id="c-actions"></div>
+</div>
+<div id="c-body"></div>
+{% endblock %}
+
+{% block script %}
+<script>
+const esc = s => escHtml(s == null ? '' : s);
+const projectId = new URLSearchParams(location.search).get('project');
+const body = document.getElementById('c-body');
+const n2 = v => fmtNum(v, 2);
+const pctText = v => v == null ? '—' : v.toFixed(1) + '%';
+const STAGE_LABEL = { ordered: 'Ordered', ready: 'Ready at supplier', shipped: 'Shipped', arrived: 'Arrived', cleared: 'Customs cleared', received: 'In stock', delivered: 'Delivered' };
+const state = c => c.final ? '<span class="badge po-delivered">Final</span>'
+  : `<span class="badge po-shipped">${c.warnings.length ? c.warnings.length + ' to complete' : c.not_ordered + ' not ordered'}</span>`;
+
+function renderList(rows) {
+  body.innerHTML = '<div class="panel"><div id="c-table"></div></div>';
+  DataTable.render({
+    containerId: 'c-table', storageKey: 'costing', rows,
+    emptyMessage: 'No projects with an accepted quotation or a supplier order yet.',
+    columns: [
+      { key: 'name', label: 'Project', value: c => c.project.name,
+        render: c => `<a class="panel-link" href="/costing?project=${c.project.id}">${esc(c.project.name)}</a><div class="sub">${esc(c.project.number)} · ${esc(c.project.customer)}</div>` },
+      { key: 'net', label: 'Quoted', numeric: true, value: c => c.net, render: c => n2(c.net) },
+      { key: 'exp', label: 'Expected cost', numeric: true, value: c => c.expected_cost, render: c => n2(c.expected_cost) },
+      { key: 'act', label: 'Actual so far', numeric: true, value: c => c.actual_cost, render: c => n2(c.actual_cost) },
+      { key: 'ep', label: 'Expected profit', numeric: true, value: c => c.expected_profit, render: c => `${n2(c.expected_profit)}<div class="sub">${pctText(c.expected_pct)}</div>` },
+      { key: 'fp', label: 'Forecast profit', numeric: true, value: c => c.forecast_profit,
+        render: c => `<strong class="${c.forecast_profit < 0 ? 'overdue-text' : ''}">${n2(c.forecast_profit)}</strong><div class="sub">${pctText(c.forecast_pct)}</div>` },
+      { key: 'st', label: 'Status', value: c => c.final ? 0 : 1 + c.warnings.length, render: state },
+    ],
+  });
+}
+
+function renderProject(c) {
+  document.getElementById('c-title').textContent = c.project.name;
+  document.getElementById('c-sub').textContent = [c.project.number, c.project.customer, c.quotation && c.quotation.number, 'AED, without VAT'].filter(Boolean).join(' · ');
+  document.getElementById('c-actions').innerHTML = `<a class="btn btn-ghost" href="/costing">All projects</a><a class="btn btn-ghost" href="/projects/view/${c.project.id}">Open project</a>`;
+  const kpi = (num, label, cls = '') => `<div class="kpi"><div class="kpi-num ${cls}">${num}</div><div class="kpi-label">${label}</div></div>`;
+  const diff = c.forecast_cost - c.expected_cost;
+  const row = (label, e, f, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${e}</td><td class="num">${f}</td></tr>`;
+  body.innerHTML = `
+    <div class="kpis">
+      ${kpi(n2(c.net), 'Quoted')}
+      ${kpi(n2(c.actual_cost), 'Actual cost so far')}
+      ${kpi(`${n2(c.expected_profit)} <small>${pctText(c.expected_pct)}</small>`, 'Expected profit')}
+      ${kpi(`${n2(c.forecast_profit)} <small>${pctText(c.forecast_pct)}</small>`, c.final ? 'Actual profit' : 'Forecast profit', c.forecast_profit < 0 ? 'overdue-text' : '')}
+    </div>
+    ${c.warnings.length || c.drafts.length ? `<div class="panel"><h2>To complete</h2><ul class="c-warn">${c.warnings.map(w => `<li>${esc(w)}</li>`).join('')}
+      ${c.drafts.length ? `<li>Draft orders not counted: ${c.drafts.map(esc).join(', ')}</li>` : ''}</ul></div>` : ''}
+    <div class="grid-2">
+      <div class="panel"><h2>Summary</h2><table class="c-sum"><thead><tr><th></th><th class="num">Expected</th><th class="num">${c.final ? 'Actual' : 'Forecast'}</th></tr></thead><tbody>
+        ${row('Quoted items', n2(c.items_total), n2(c.items_total))}
+        ${row('Freight and delivery charged', n2(c.freight_charged), n2(c.freight_charged))}
+        ${row('Cost so far', '', n2(c.actual_cost))}
+        ${row('Cost still to come (estimate)', '', n2(c.to_come))}
+        ${row('Total cost', n2(c.expected_cost), n2(c.forecast_cost), 'c-total')}
+        ${row('Profit', n2(c.expected_profit), n2(c.forecast_profit), 'c-total')}
+      </tbody></table>
+      <p class="muted-note">Cost is ${n2(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'} what was expected. It includes freight and customs of ${n2(c.shipping)}${c.spares ? ` and spares of ${n2(c.spares)}; without the spares, profit would be ${n2(c.forecast_profit + c.spares)}` : ''}.</p></div>
+      <div class="panel"><h2>Supplier orders</h2>${c.orders.length ? `<div class="table-scroll"><table class="c-sum"><thead><tr><th>Order</th><th class="num">Goods</th><th class="num">Shipping</th><th class="num">Cost</th></tr></thead><tbody>
+        ${c.orders.map(o => `<tr><td><a class="panel-link" href="/orders?open=${o.id}">${esc(o.po_number)}</a> ${esc(o.supplier)}
+          <div class="sub">${STAGE_LABEL[o.status] || esc(o.status)}${o.currency !== 'AED' ? ` · ${esc(o.currency)} ${n2(o.value)}${o.rate ? ' × ' + o.rate : ''}${o.rate_from_settings ? ' (Settings rate)' : ''}` : ''}${o.shipment ? ' · ' + esc(o.shipment) : ''}</div></td>
+          <td class="num">${n2(o.goods)}</td><td class="num">${n2(o.shipping)}</td><td class="num">${n2(o.cost)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">Nothing ordered yet.</p>'}</div>
+    </div>
+    <div class="panel"><h2>Item by item</h2><div id="c-lines"></div></div>`;
+  DataTable.render({
+    containerId: 'c-lines', storageKey: 'costing-lines', rows: c.lines, emptyMessage: 'No items.',
+    columns: [
+      { key: 'item', label: 'Item', value: r => r.text, render: r => `<div class="c-item">${esc(r.text)}</div>${r.quoted ? '' : '<span class="badge po-shipped">Not on quotation</span>'}` },
+      { key: 'q', label: 'Quoted', numeric: true, value: r => r.needed, render: r => r.needed },
+      { key: 'o', label: 'Ordered', numeric: true, value: r => r.site_qty + r.from_stock + r.spare_qty,
+        render: r => `${r.site_qty + r.spare_qty + r.from_stock}${r.spare_qty ? `<div class="sub nowrap">${r.spare_qty} spare</div>` : ''}${r.from_stock ? `<div class="sub nowrap">${r.from_stock} from stock</div>` : ''}${r.missing ? `<div class="sh-warn nowrap">${r.missing} to order</div>` : ''}` },
+      { key: 'e', label: 'Expected cost', numeric: true, value: r => r.expected, render: r => n2(r.expected) },
+      { key: 'g', label: 'Goods', numeric: true, value: r => r.goods, render: r => r.unpriced ? '<span class="sh-warn">No price</span>' : n2(r.goods) },
+      { key: 's', label: 'Shipping', numeric: true, value: r => r.shipping, render: r => n2(r.shipping) },
+      { key: 'a', label: 'Actual cost', numeric: true, value: r => r.actual, render: r => n2(r.actual) },
+      { key: 'd', label: 'Over / under', numeric: true, value: r => r.forecast - r.expected,
+        render: r => { const d = r.forecast - r.expected; return Math.abs(d) < 0.005 ? '—' : `<span class="${d > 0 ? 'overdue-text' : 'sd-ok'}">${d > 0 ? '+' : '−'}${n2(Math.abs(d))}</span>`; } },
+    ],
+  });
+}
+
+(async () => {
+  const s = getSession();
+  if (!s || s.role !== 'admin') { body.innerHTML = '<div class="panel"><p>Project costing is for admins only.</p></div>'; return; }
+  try { projectId ? renderProject(await api('/costing/' + encodeURIComponent(projectId))) : renderList(await api('/costing/')); }
+  catch (err) { body.innerHTML = `<div class="panel"><p>${esc(err.message)}</p></div>`; }
+})();
+</script>
+{% endblock %}

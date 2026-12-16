@@ -463,6 +463,38 @@ PO_STATUSES = ["draft", "ordered", "ready", "shipped", "arrived", "cleared", "re
 SHIP_MODES = ["air", "sea", "road", "courier", "local", "direct"]
 
 
+class Shipment(Base):
+    """One consignment from abroad, carrying one or more supplier orders - often
+    for several projects. Freight, customs and clearance are entered once here
+    and split between the orders (app/costing.py). All amounts in AED, no VAT."""
+    __tablename__ = "shipments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    shipment_number = Column(String(32), unique=True, index=True, nullable=False)
+    forwarder = Column(String(255))
+    tracking_no = Column(String(120))  # AWB / B/L / courier tracking
+    freight_ref = Column(String(120))  # forwarder's invoice no.
+    dispatch_date = Column(DateTime)
+    expected_date = Column(DateTime)
+    arrived_date = Column(DateTime)
+    cleared_date = Column(DateTime)
+    customs_ref = Column(String(120))
+    # Empty = not known yet (0 = really nothing to pay)
+    freight_cost = Column(Float)
+    customs_cost = Column(Float)  # empty = estimated at duty_pct of the goods value
+    duty_pct = Column(Float, default=5.0, nullable=False, server_default="5")
+    clearance_cost = Column(Float)
+    split_by = Column(String(10), default="value", nullable=False, server_default="value")  # value / weight
+    # Goods in the same consignment that aren't on any order in the app
+    other_value = Column(Float, default=0.0)
+    other_weight = Column(Float, default=0.0)
+    other_note = Column(String(255))
+    notes = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    orders = relationship("PurchaseOrder", back_populates="shipment", order_by="PurchaseOrder.id")
+
+
 class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
 
@@ -480,6 +512,10 @@ class PurchaseOrder(Base):
     expected_date = Column(DateTime)  # ETA - arrival in the UAE
     received_date = Column(DateTime)
     currency = Column(String(8), default="AED")
+    # AED paid for one unit of the currency; empty = the rate in Settings
+    exchange_rate = Column(Float)
+    shipment_id = Column(Integer, ForeignKey("shipments.id", ondelete="SET NULL"), nullable=True, index=True)
+    ship_weight = Column(Float)  # kg or CBM in that shipment, when it is split by weight
     notes = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -508,6 +544,7 @@ class PurchaseOrder(Base):
     delivered_to = Column(String(255))  # received by
 
     project = relationship("Project")
+    shipment = relationship("Shipment", back_populates="orders")
     items = relationship("PurchaseOrderItem", back_populates="order", cascade="all, delete-orphan",
                          order_by="PurchaseOrderItem.id")
 

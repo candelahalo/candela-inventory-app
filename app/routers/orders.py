@@ -32,7 +32,7 @@ HEADER_FIELDS = [
     "payment_terms", "advance_paid_date", "balance_paid_date", "ready_expected", "ready_date",
     "ship_mode", "incoterm", "forwarder", "tracking_no", "dispatch_date", "arrived_date",
     "customs_agent", "customs_ref", "cleared_date", "delivery_planned", "delivered_date",
-    "delivery_note", "delivered_to",
+    "delivery_note", "delivered_to", "exchange_rate",
 ]
 
 
@@ -69,6 +69,8 @@ def _check_refs(db, payload):
         raise HTTPException(status_code=400, detail="Enter the supplier.")
     if not payload.items:
         raise HTTPException(status_code=400, detail="Add at least one line.")
+    if payload.exchange_rate is not None and not 0 < payload.exchange_rate <= 100:
+        raise HTTPException(status_code=400, detail="The exchange rate should be AED for 1 unit, e.g. 3.6725")
     if payload.project_id and not db.query(models.Project).get(payload.project_id):
         raise HTTPException(status_code=404, detail="Project not found")
     for it in payload.items:
