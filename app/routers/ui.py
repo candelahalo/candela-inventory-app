@@ -80,6 +80,11 @@ def ui_settings(request: Request):
     return templates.TemplateResponse("settings.html", {"request": request, "active": "settings"})
 
 
+@router.get("/import")
+def ui_import(request: Request):
+    return templates.TemplateResponse("import.html", {"request": request, "active": "settings"})
+
+
 @router.get("/documents")
 def ui_documents(request: Request):
     return templates.TemplateResponse("documents.html", {"request": request, "active": "documents"})

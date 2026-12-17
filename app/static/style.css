@@ -1472,3 +1472,20 @@ table.dt td .dt-name { display: block; min-width: 150px; }
 .c-sum .c-total td { font-weight: 600; }
 .c-item { max-width: 360px; font-size: 13px; }
 @media (max-width: 760px) { .sh-grid3 { grid-template-columns: 1fr; } }
+/* Import data */
+.imp-pick { display: flex; align-items: center; gap: 12px; }
+.imp-title { margin: 22px 0 10px; font-size: 18px; }
+.imp-banner { background: #FFF8EC; border: 1px solid #EBC9A0; border-radius: 8px; padding: 11px 14px; margin-bottom: 14px; font-size: 14px; }
+.imp-banner.ok { background: #EDF5EE; border-color: #B9D6BE; }
+.imp-banner.bad { background: #F7E2DC; border-color: #E5B3A6; color: var(--red); }
+.imp-h { margin: 0 0 8px; font-size: 14.5px; }
+.imp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.imp-table td, .imp-table th { padding: 7px 8px; border-bottom: 1px solid #F1EBDD; vertical-align: top; text-align: left; }
+.imp-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.imp-num td:not(:first-child), .imp-num th:not(:first-child) { text-align: right; white-space: nowrap; }
+.imp-act { width: 150px; }
+.badge.imp-new { background: #E5EFE6; color: #3E7248; }
+.badge.imp-have { background: #EEE9DD; color: var(--muted); }
+.imp-warn { color: var(--amber-deep); }
+.imp-notes { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.imp-foot { display: flex; justify-content: flex-end; gap: 10px; margin: 6px 0 30px; }

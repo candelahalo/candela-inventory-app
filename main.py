@@ -4,7 +4,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.routers import (products, stock, customers, quotations, projects,
                          datasheets, activity, auth_router, backup,
-                         reports_router, ui, orders, rates, documents, shipments, costing)
+                         reports_router, ui, orders, rates, documents, shipments, costing, importer)
 
 app = FastAPI(title="Candela Inventory, Stock & Project Tracker", version="0.4.0")
 
@@ -46,6 +46,7 @@ app.include_router(orders.download_router)
 app.include_router(documents.router)
 app.include_router(shipments.router)
 app.include_router(costing.router)
+app.include_router(importer.router)
 app.include_router(rates.router)
 app.include_router(datasheets.public_router)
 app.include_router(datasheets.router)
