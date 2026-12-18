@@ -7,6 +7,7 @@
     <p>Every supply & installation job, enquiry through close-out.</p>
   </div>
   <div class="head-actions"><span id="report-btns"></span>
+    <a class="btn btn-ghost" id="import-btn" href="/import" style="display:none;" title="Add many projects at once from an Excel list">Import list</a>
     <button class="btn" id="show-add-btn">+ New project</button></div>
 </div>
 
@@ -66,6 +67,7 @@
 
 {% block script %}
 <script>
+(() => { const s = getSession(); if (s && s.role === 'admin') document.getElementById('import-btn').style.display = ''; })();
 document.addEventListener('DOMContentLoaded', () => {
   // Exports follow the division tab and category chip that are showing.
   document.getElementById('report-btns').innerHTML = reportButtons('projects', { extra: 'projectsReportParams()' });
