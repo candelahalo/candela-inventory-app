@@ -110,13 +110,22 @@ def project_costing(db, project, rates=None, shipments=None):
 
     def line(key, text):
         return lines.setdefault(key, {
-            "text": text, "type_code": "", "quoted": False, "service": False, "needed": 0, "site_qty": 0,
+            "text": text, "sku": "", "type_code": "", "quoted": False, "service": False, "needed": 0, "site_qty": 0,
             "spare_qty": 0, "from_stock": 0, "expected": 0.0, "selling": 0.0,
             "goods": 0.0, "shipping": 0.0, "spare_cost": 0.0, "unpriced": False})
 
     if quote:
         for it in quote.items:
-            r = line(_cov_key(it), _line_text(it))
+            prod = getattr(it, "product", None)
+            if prod is not None:  # the product's own name; its code underneath
+                text = prod.name
+            else:
+                text = _line_text(it)
+                if it.type_code and text.startswith(it.type_code + " · "):  # the legend has its own column
+                    text = text[len(it.type_code) + 3:]
+            r = line(_cov_key(it), text)
+            if prod is not None:
+                r["sku"] = prod.sku
             r["quoted"], r["type_code"] = True, r["type_code"] or it.type_code or ""
             r["service"] = _is_service(it)
             r["needed"] += it.quantity
@@ -204,7 +213,7 @@ def project_costing(db, project, rates=None, shipments=None):
         warnings.insert(0, f"{quote.quote_number} has no cost prices, so there is nothing to compare with")
     if quote and quote.status != models.DocStatus.accepted:
         warnings.insert(0, f"{quote.quote_number} is not accepted yet")
-    keep = ("text", "type_code", "quoted", "service", "needed", "site_qty", "spare_qty", "from_stock", "missing", "unpriced")
+    keep = ("text", "sku", "type_code", "quoted", "service", "needed", "site_qty", "spare_qty", "from_stock", "missing", "unpriced")
     money = ("selling", "expected", "goods", "shipping", "actual", "spare_cost", "to_come", "forecast")
     return {
         "project": {"id": project.id, "number": project.project_number, "name": project.name,

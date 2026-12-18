@@ -122,15 +122,15 @@ async function previewSheet() {
     ? `<div class="imp-banner">Will make quotation <strong>${esc(r.quotation.number)}</strong> (${esc(r.quotation.status)}) on <strong>${esc(r.project.name)}</strong>${r.project.suggested ? ' <span class="muted">(matched from the sheet: change above if wrong)</span>' : ''}.</div>`
     : `<div class="imp-banner">Will fill the expected costs on <strong>${esc(r.quotation.number)}</strong> of <strong>${esc(r.project.name)}</strong>${r.project.suggested ? ' <span class="muted">(matched from the sheet)</span>' : ''}. Prices and quantities are not changed.</div>`;
   const badge = a => a === 'add' ? '<span class="badge imp-new">Add</span>' : a === 'cost' ? '<span class="badge imp-upd">Cost</span>' : '<span class="badge imp-chk">Not on the quotation</span>';
-  const rows = r.rows.map(x => `<tr><td>${badge(x.action)}</td><td>${x.type_code ? `<strong>${esc(x.type_code)}</strong> ` : ''}${esc(x.label)}
+  const rows = r.rows.map(x => `<tr><td>${badge(x.action)}</td><td class="cs-leg">${esc(x.type_code || '')}</td><td>${esc(x.product ? x.product.name : x.label)}
       ${x.to_confirm ? '<div class="sub imp-warn">quantity to be confirmed</div>' : ''}${x.diffs.length ? `<div class="sub imp-warn">${x.diffs.map(esc).join(' · ')}</div>` : ''}</td>
     <td class="num">${x.qty} ${x.unit === 'm' ? 'm' : ''}</td><td class="num">${n2(x.unit_price)}</td>
     <td class="num">${n2(x.unit_cost)}${x.old_cost != null && Math.abs(x.old_cost - x.unit_cost) > 0.005 ? `<div class="sub">was ${n2(x.old_cost)}</div>` : ''}</td>
     <td>${esc(x.supplier || '—')}${x.supplier_price ? `<div class="sub">${esc(x.supplier_currency || '')} ${n2(x.supplier_price)}</div>` : ''}</td>
-    <td>${x.product ? `${x.product.new ? '<span class="badge imp-new">New</span>' : '<span class="badge imp-have">In Products</span>'}<div class="sub cs-prod">${esc(x.product.sku)}<br>${esc(x.product.name)}</div>` : '—'}</td></tr>`).join('');
+    <td>${x.product ? `${x.product.new ? '<span class="badge imp-new">New</span>' : '<span class="badge imp-have">In Products</span>'}<div class="sub cs-prod">${esc(x.product.sku)}</div>` : '—'}</td></tr>`).join('');
   const c = r.costing;
   out.innerHTML = head + what + (r.notes.length ? `<ul class="imp-notes cs-notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '')
-    + `<div class="cs-wrap"><table class="imp-table"><thead><tr><th></th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Expected cost</th><th>Supplier</th><th>Product</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    + `<div class="cs-wrap"><table class="imp-table"><thead><tr><th></th><th title="Legend in the lighting layout">Legend</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Expected cost</th><th>Supplier</th><th>Product</th></tr></thead><tbody>${rows}</tbody></table></div>`
     + `<div class="cs-tot">Quotation ${n2(r.quotation.total)} · expected cost ${n2(c.expected_cost)} · expected profit <strong>${n2(c.expected_profit)}</strong> (${pctText(c.expected_pct)})</div>`;
   save.disabled = false;
 }
@@ -205,7 +205,8 @@ function renderProject(c) {
   DataTable.render({
     containerId: 'c-lines', storageKey: 'costing-lines', rows: c.lines, emptyMessage: 'No items.',
     columns: [
-      { key: 'item', label: 'Item', value: r => r.text, render: r => `<div class="c-item">${esc(r.text)}</div>${r.quoted ? '' : '<span class="badge po-shipped">Not on quotation</span>'}` },
+      { key: 'leg', label: 'Legend', value: r => r.type_code || '', render: r => `<span class="cs-leg">${esc(r.type_code || '')}</span>` },
+      { key: 'item', label: 'Item', value: r => r.text, render: r => `<div class="c-item">${esc(r.text)}</div>${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${r.quoted ? '' : '<span class="badge po-shipped">Not on quotation</span>'}` },
       { key: 'q', label: 'Quoted', numeric: true, value: r => r.needed, render: r => r.needed },
       { key: 'o', label: 'Ordered', numeric: true, value: r => r.site_qty + r.from_stock + r.spare_qty,
         render: r => `${r.site_qty + r.spare_qty + r.from_stock}${r.spare_qty ? `<div class="sub nowrap">${r.spare_qty} spare</div>` : ''}${r.from_stock ? `<div class="sub nowrap">${r.from_stock} from stock</div>` : ''}${r.missing ? `<div class="sh-warn nowrap">${r.missing} to order</div>` : ''}` },
