@@ -20,6 +20,12 @@
       <div class="field"><label>Project</label><select id="cs-project"><option value="">Choose the sheet first…</option></select></div>
       <div class="field"><label>Costing sheet</label><input type="file" id="cs-file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
     </div>
+    <div class="cs-new" id="cs-new" hidden>
+      <div class="field"><label>New project name</label><input id="cs-new-name" placeholder="e.g. FACES WESTFIELD KSA"></div>
+      <div class="field"><label>Client</label><input id="cs-new-client" list="cs-clients" placeholder="Type or pick a client"><datalist id="cs-clients"></datalist></div>
+      <div class="field"><label>Category</label><select id="cs-new-cat"><option value="retail">Retail</option><option value="residential">Residential</option></select></div>
+      <button type="button" class="btn btn-ghost btn-sm cs-new-go" onclick="previewSheet()">Check</button>
+    </div>
     <div id="cs-out"></div>
     <div class="modal-foot">
       <button type="button" class="btn btn-ghost" onclick="closeSheet()">Cancel</button>
@@ -41,7 +47,7 @@ const state = c => c.final ? '<span class="badge po-delivered">Final</span>'
   : `<span class="badge po-shipped">${c.warnings.length ? c.warnings.length + ' to complete' : c.not_ordered + ' not ordered'}</span>`;
 
 // ---------- costing sheet upload ----------
-let csFile = null, csProjects = null, csFixed = null;
+let csFile = null, csProjects = null, csFixed = null, csClients = null, csLastGuess = null;
 const UPLOAD_BTN = '<button class="btn" onclick="openSheet()">Upload costing sheet</button>';
 async function openSheet(fixedId) {
   csFixed = fixedId || null; csFile = null;
@@ -49,9 +55,15 @@ async function openSheet(fixedId) {
   document.getElementById('cs-out').innerHTML = '';
   document.getElementById('cs-save').disabled = true;
   if (!csProjects) csProjects = (await api('/projects/')).sort((a, b) => a.name.localeCompare(b.name));
-  document.getElementById('cs-project').innerHTML = '<option value="">Match it from the sheet</option>'
+  document.getElementById('cs-project').innerHTML = '<option value="">Match it from the sheet</option><option value="new">+ New project…</option>'
     + csProjects.map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(p.project_number)}</option>`).join('');
   document.getElementById('cs-project').value = csFixed || '';
+  document.getElementById('cs-new').hidden = true;
+  ['cs-new-name', 'cs-new-client'].forEach(id => { document.getElementById(id).value = ''; });
+  if (!csClients) {
+    csClients = await api('/customers/').catch(() => []);
+    document.getElementById('cs-clients').innerHTML = csClients.map(c => `<option value="${esc(c.company || c.name)}">`).join('');
+  }
   document.getElementById('cs-overlay').classList.add('open');
 }
 function closeSheet() { document.getElementById('cs-overlay').classList.remove('open'); }
@@ -59,24 +71,54 @@ async function sendSheet(path) {
   const fd = new FormData();
   fd.append('file', csFile);
   const pid = document.getElementById('cs-project').value;
-  if (pid) fd.append('project_id', pid);
+  if (pid === 'new') {
+    fd.append('new_project', document.getElementById('cs-new-name').value.trim());
+    fd.append('new_client', document.getElementById('cs-new-client').value.trim());
+    fd.append('new_category', document.getElementById('cs-new-cat').value);
+  } else if (pid) fd.append('project_id', pid);
   const res = await fetch(path, { method: 'POST', headers: authHeaders(), body: fd });
   if (res.status === 401) { signOut(); throw new Error('Signed out'); }
   let j = null; try { j = await res.json(); } catch (e) {}
   if (!res.ok) throw new Error(j && typeof j.detail === 'string' ? j.detail : res.statusText);
   return j;
 }
+function showNew(on, guess) {
+  document.getElementById('cs-new').hidden = !on;
+  if (on && guess) {
+    const n = document.getElementById('cs-new-name'), c = document.getElementById('cs-new-client');
+    if (!n.value) n.value = (guess.name || '').toUpperCase();
+    if (!c.value) c.value = guess.client || '';
+  }
+}
 async function previewSheet() {
   if (!csFile) return;
+  const sel = document.getElementById('cs-project');
+  if (sel.value === 'new') {
+    const n = document.getElementById('cs-new-name').value.trim(), c = document.getElementById('cs-new-client').value.trim();
+    showNew(true, csLastGuess);
+    if (!document.getElementById('cs-new-name').value.trim() || !document.getElementById('cs-new-client').value.trim()) {
+      document.getElementById('cs-out').innerHTML = '<p class="muted-note">Fill in the new project name and client, then press Check.</p>';
+      document.getElementById('cs-save').disabled = true;
+      return;
+    }
+  } else showNew(false);
   const out = document.getElementById('cs-out'), save = document.getElementById('cs-save');
   out.innerHTML = '<p class="muted-note">Reading the sheet…</p>'; save.disabled = true;
   let r;
   try { r = await sendSheet('/costing/sheet/preview'); } catch (err) { out.innerHTML = `<p class="muted-note overdue-text">${esc(err.message)}</p>`; return; }
-  if (r.project) document.getElementById('cs-project').value = r.project.id;
+  csLastGuess = r.guess;
+  if (r.project && !r.project.new) document.getElementById('cs-project').value = r.project.id;
   const sh = r.sheet;
   const head = `<div class="cs-sum"><strong>${esc(r.title || r.file)}</strong> · ${r.lines} lines · items ${n2(sh.items)} · freight ${n2(sh.freight)} · discount ${n2(sh.discount)} · total ${n2(sh.total)} · cost ${n2(sh.cost)}</div>`;
-  if (r.need_project) { out.innerHTML = head + '<p class="muted-note overdue-text">No project matches this sheet. Choose the project above.</p>'; return; }
-  const what = r.mode === 'new'
+  if (r.need_project) {
+    document.getElementById('cs-project').value = 'new';
+    showNew(true, r.guess);
+    out.innerHTML = head + '<p class="muted-note overdue-text">No project in the app matches this sheet. Check the new project\'s name and client above and press Check, or pick a project from the list.</p>';
+    return;
+  }
+  const what = r.project.new
+    ? `<div class="imp-banner">Will make a <strong>new project ${esc(r.project.number)} ${esc(r.project.name)}</strong> (client ${esc(r.project.new.customer)}) and its quotation <strong>${esc(r.quotation.number)}</strong>.</div>`
+    : r.mode === 'new'
     ? `<div class="imp-banner">Will make quotation <strong>${esc(r.quotation.number)}</strong> (${esc(r.quotation.status)}) on <strong>${esc(r.project.name)}</strong>${r.project.suggested ? ' <span class="muted">(matched from the sheet: change above if wrong)</span>' : ''}.</div>`
     : `<div class="imp-banner">Will fill the expected costs on <strong>${esc(r.quotation.number)}</strong> of <strong>${esc(r.project.name)}</strong>${r.project.suggested ? ' <span class="muted">(matched from the sheet)</span>' : ''}. Prices and quantities are not changed.</div>`;
   const badge = a => a === 'add' ? '<span class="badge imp-new">Add</span>' : a === 'cost' ? '<span class="badge imp-upd">Cost</span>' : '<span class="badge imp-chk">Not on the quotation</span>';
@@ -96,6 +138,7 @@ document.getElementById('cs-project').addEventListener('change', previewSheet);
 document.getElementById('cs-save').addEventListener('click', async () => {
   const btn = document.getElementById('cs-save');
   if (!document.getElementById('cs-project').value) { toast('Choose the project', true); return; }
+  if (document.getElementById('cs-project').value === 'new' && !confirm('Make the new project and its quotation?')) return;
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
     const r = await sendSheet('/costing/sheet/save');
