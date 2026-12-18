@@ -648,7 +648,9 @@ def revise_quotation(quotation_id: int, db: Session = Depends(get_db), current: 
             product_id=item.product_id, unit=item.unit, image_path=item.image_path,
             type_code=item.type_code, description=item.description,
             quantity=item.quantity, unit_price=item.unit_price, unit_cost=item.unit_cost,
-            discount_pct=item.discount_pct, runs=item.runs, options=item.options, section=item.section))
+            discount_pct=item.discount_pct, runs=item.runs, options=item.options, section=item.section,
+            supplier=item.supplier, supplier_ref=item.supplier_ref,
+            supplier_price=item.supplier_price, supplier_currency=item.supplier_currency))
     db.add(new_quote)
     db.flush()
     log_activity(db, current.username, "quotation", new_quote.id, new_quote.quote_number, "created",

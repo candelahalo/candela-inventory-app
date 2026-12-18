@@ -323,6 +323,11 @@ class QuotationItem(Base):
     runs = Column(String(255))
     options = Column(JSON)  # chosen options {"power": "15", "beam": "36", ...} for a series product
     section = Column(String(120))  # heading this line sits under, e.g. "FRONT END MATERIALS"
+    # Where it is bought (from the costing sheet): never printed on the client's documents
+    supplier = Column(String(120))
+    supplier_ref = Column(String(255))
+    supplier_price = Column(Float)
+    supplier_currency = Column(String(3))
 
     quotation = relationship("Quotation", back_populates="items")
     product = relationship("Product")
