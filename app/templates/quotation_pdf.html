@@ -173,6 +173,7 @@
   .vat-note { font-size: 8px; color: #9A9382; font-style: italic; margin-top: 14px; text-align: right; }
 
   /* ---------- Terms & conditions ---------- */
+  .tc-wrap { margin-top: 14mm; break-inside: avoid; page-break-inside: avoid; }
   .tc-columns { column-count: 2; column-gap: 26px; }
   .tc-section { break-inside: avoid; margin-bottom: 18px; }
   .tc-section h3 {
@@ -308,9 +309,8 @@ Thank you for the opportunity to quote for your requirements. We are pleased to 
 </div>
 
 {% if not items_only %}
-<div class="page-break"></div>
-
-<!-- ===== TERMS & CONDITIONS ===== -->
+<!-- ===== TERMS & CONDITIONS: straight after the totals, a new page only when there's no room ===== -->
+<div class="tc-wrap">
 <h2 class="schedule-title" style="margin-bottom:20px;">Terms &amp; Conditions</h2>
 
 <div class="tc-columns">
@@ -343,6 +343,7 @@ Thank you for the opportunity to quote for your requirements. We are pleased to 
       <li>Items with a manufacturing defect that cannot be repaired will be replaced under warranty, provided they are returned in original condition and packaging within ten days of purchase or delivery.</li>
     </ul>
   </div>
+</div>
 </div>
 
 {% endif %}
