@@ -188,6 +188,26 @@ def _pdf_rows(data):
 
 
 # ---------- Excel ----------
+def _xlsx_pictures(data, sheet):
+    """(row, picture bytes) for each picture on the sheet (row counted from 0, as the grid)."""
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data))
+        ws = wb[sheet]
+    except Exception:
+        return []
+    out = []
+    for im in getattr(ws, "_images", []):
+        fr = getattr(im.anchor, "_from", None)
+        try:
+            raw = im._data()
+        except Exception:
+            continue
+        if fr is not None and raw and len(raw) > 4000:  # skip tiny icons and blanks
+            out.append((fr.row, raw))
+    return out
+
+
 def _xlsx_rows(data):
     import openpyxl
     try:
@@ -199,10 +219,11 @@ def _xlsx_rows(data):
         for r in ws.iter_rows(max_row=40, values_only=True):
             cells = [c for c in r if c not in (None, "")]
             for j, c in enumerate(cells):
-                t = str(c).strip()
-                m = re.match(r"^(quotation no|quote no|date|to|project|subject)\s*:?\s*$", t, re.I)
+                t = re.sub(r"^[•\-\s]+", "", str(c)).strip()
+                m = re.match(r"^(quotation no|quote no|date|to|project|subject|currency|scope|delivery time|delivery|validity|payment terms|payment)\s*:?\s*$", t, re.I)
                 if m and j + 1 < len(cells):
-                    meta.setdefault(m.group(1).lower(), cells[j + 1])
+                    v = cells[j + 1]
+                    meta.setdefault(m.group(1).lower(), v.strip().lstrip(":").strip() if isinstance(v, str) else v)
                 m = re.match(r"^(to|project)\s+:\s*(.+)$", t, re.I | re.S)
                 if m:
                     meta.setdefault(m.group(1).lower(), m.group(2))
@@ -231,7 +252,8 @@ def _xlsx_rows(data):
             cols["qty"] = next((j for j, n in enumerate(names) if "QTY" in n), None)
         rows, totals = [], {}
         g = lambda r, key: r[cols[key]] if key in cols and cols[key] is not None and cols[key] < len(r) else None
-        for r in grid[hi + 1:]:
+        pics = _xlsx_pictures(data, ws.title)
+        for gi, r in enumerate(grid[hi + 1:], start=hi + 1):
             unit = str(g(r, "unit") or "").strip()
             lab = " ".join(str(c) for c in r[:max(1, cols.get("desc", 1))] if c).lower()
             if not unit and re.search(r"gross|freight|discount|total", lab):
@@ -248,10 +270,16 @@ def _xlsx_rows(data):
             img = str(g(r, "image") or "").strip()
             if not label and img and not img.startswith("#"):
                 label = img  # 'DRIVER' typed in the image column
-            rows.append({"sl": str(g(r, "sl") or ""), "type": str(g(r, "type") or "").strip(),
+            rows.append({"_gi": gi, "sl": str(g(r, "sl") or ""), "type": str(g(r, "type") or "").strip(),
                          "brand": label, "desc": desc,
                          "supplier": str(g(r, "supplier") or "").replace("\n", " "), "unit": unit,
                          **{key: num(g(r, key)) for key in NUM_COLS}})
+        # a picture belongs to the line whose row it starts on (or the rows down to the next line)
+        starts = [r["_gi"] for r in rows]
+        for i, r in enumerate(rows):
+            end = starts[i + 1] if i + 1 < len(starts) else 10 ** 9
+            mine = [p for p in pics if r["_gi"] <= p[0] < end]
+            r["image"] = max(mine, key=lambda p: len(p[1]))[1] if mine else None
         if meta.get("project"):
             title = str(meta["project"]).strip(" :")
         return title, rows, totals, meta
@@ -297,7 +325,7 @@ def read(data, filename=""):
                       "unit": "m" if re.match(r"^(m|mtrs?|rm|lm)$", r["unit"], re.I) else "pcs", "qty": int(round(qty)),
                       "qty_text": qty, "unit_price": round(price, 2), "unit_cost": round(landed or 0.0, 4),
                       "supplier": sup, "supplier_ref": ref, "supplier_price": r["sup_price"], "supplier_currency": cur,
-                      "to_confirm": any("to be confirmed" in t.lower() for t in r["desc"]),
+                      "to_confirm": any("to be confirmed" in t.lower() for t in r["desc"]), "image": r.get("image"),
                       "_raw": {"sl": "1" if main else "", "_desc": [t for t in r["desc"] if "to be confirmed" not in t.lower()],
                                "_brandcol": r["brand"], "_lead": (r["desc"][0] if r["desc"] else r["brand"])}})
     def tot(*keys):
@@ -323,9 +351,12 @@ def read(data, filename=""):
         else:
             qdate = None
     client = re.sub(r"\s+", " ", str(meta.get("to") or "").strip(" :\n").split("\n")[0]).strip(" :")
+    clean = lambda v: re.sub(r"\s+", " ", str(v)).strip(" :") if v not in (None, "") else None
+    terms = {"scope": clean(meta.get("scope")), "delivery_time": clean(meta.get("delivery time") or meta.get("delivery")),
+             "payment_terms": clean(meta.get("payment terms") or meta.get("payment")), "validity": clean(meta.get("validity"))}
     return {"title": re.sub(r"\s+", " ", title).strip(" _-"), "lines": lines, "gross": gross, "freight": freight,
             "discount": discount, "total": grand, "quote_number": qno, "quote_date": qdate,
-            "client": client[:120] or None, "contact": meta.get("contact")}
+            "client": client[:120] or None, "contact": meta.get("contact"), "terms": terms}
 
 
 # ---------- into the app ----------
@@ -393,7 +424,16 @@ def _category_fix(d, ln):
     return None
 
 
-def _products(db, sheet, user):
+def _save_picture(raw):
+    import types
+    from app.utils import save_product_image
+    try:
+        return save_product_image(types.SimpleNamespace(content_type="image/png", file=io.BytesIO(raw)))
+    except Exception:
+        return None
+
+
+def _products(db, sheet, user, save=False):
     """The product each line stands for: found in the product list (same item
     seen before) or made new from the sheet, the same way a quotation PDF import
     makes them. Returns [(product, is_new)] in line order."""
@@ -424,6 +464,8 @@ def _products(db, sheet, user):
                 supplier=ln["supplier"] or None, unit="m" if ln["unit"] == "m" else "pcs",
                 cost_currency="AED", cost_amount=round(ln["unit_cost"], 4), landed_pct=0.0, cost_price=round(ln["unit_cost"], 4),
                 selling_price=ln["unit_price"], reorder_level=0, is_active=True, spec_summary=d["spec"], match_key=key)
+            if save and ln.get("image"):
+                prod.image_path = _save_picture(ln["image"])
             db.add(prod)
             db.flush()
             log_activity(db, user, "product", prod.id, f"{prod.sku} — {prod.name}", "created", "from costing sheet")
@@ -432,6 +474,8 @@ def _products(db, sheet, user):
                 prod.is_active = True
             if not prod.supplier and ln["supplier"]:
                 prod.supplier = ln["supplier"]
+            if save and not prod.image_path and ln.get("image"):
+                prod.image_path = _save_picture(ln["image"])
             if not prod.cost_price and ln["unit_cost"]:
                 prod.cost_currency, prod.cost_amount, prod.landed_pct, prod.cost_price = "AED", ln["unit_cost"], 0.0, ln["unit_cost"]
         by_key[key] = prod
@@ -439,7 +483,23 @@ def _products(db, sheet, user):
     return out
 
 
-def apply(db, project, sheet, user):
+def _terms(q, sheet):
+    """The cover page from the sheet: contact, scope, delivery, payment, validity."""
+    from datetime import datetime, timedelta
+    t = sheet.get("terms") or {}
+    if sheet.get("contact"):
+        q.attention_to = str(sheet["contact"])[:255]
+    for k in ("scope", "delivery_time", "payment_terms"):
+        if t.get(k):
+            setattr(q, k, t[k][:255])
+    v = (t.get("validity") or "").lower()
+    m = re.search(r"(\d+)\s*(day|week|month)", v)
+    if m:
+        n = int(m.group(1)) * {"day": 1, "week": 7, "month": 30}[m.group(2)]
+        q.valid_until = (q.created_at or datetime.utcnow()) + timedelta(days=n)
+
+
+def apply(db, project, sheet, user, save=False):
     """Put the sheet on the project's quotation: a new quotation if it has none,
     otherwise the expected cost and supplier of each matching line. Returns
     what it did, line by line, and the expected figures after."""
@@ -459,7 +519,7 @@ def apply(db, project, sheet, user):
                              status=status, division=project.division, category=project.category, currency="AED",
                              subject=project.name, freight_charges=sheet["freight"] or 0.0, transportation_charges="0",
                              vat_percent=5.0)
-        prods = _products(db, sheet, user)
+        prods = _products(db, sheet, user, save)
         for ln, (prod, is_new) in zip(sheet["lines"], prods):
             ln["_prod"] = (prod, is_new)
             q.items.append(models.QuotationItem(
@@ -480,6 +540,7 @@ def apply(db, project, sheet, user):
                 big.discount_pct -= diff / (big.quantity * big.unit_price) * 100
         if sheet.get("quote_date"):
             q.created_at = sheet["quote_date"]
+        _terms(q, sheet)
         db.add(q)
         db.flush()
         workflow.on_quotation_saved(db, q, user, created=True)
@@ -494,7 +555,7 @@ def apply(db, project, sheet, user):
                 cur = i.type_code.strip().upper()
             groups.setdefault(cur, []).append(i)
         used = set()
-        prods = _products(db, sheet, user)
+        prods = _products(db, sheet, user, save)
         for ln, pr in zip(sheet["lines"], prods):
             ln["_prod"] = pr
             g = (ln["type_code"] or ln["group"] or "").strip().upper()
@@ -544,6 +605,15 @@ def apply(db, project, sheet, user):
             f"{project.customer.company or ''} {project.customer.name or ''}".lower():
         notes.append(f"The sheet is addressed to {sheet['client']}; the project's client is "
                      f"{project.customer.company or project.customer.name} (not changed).")
+    if mode == "new":
+        t = sheet.get("terms") or {}
+        got = [x for x, k in (("contact", sheet.get("contact")), ("scope", t.get("scope")), ("delivery", t.get("delivery_time")),
+                               ("payment", t.get("payment_terms")), ("validity", t.get("validity"))) if k]
+        if got:
+            notes.append("From the sheet's cover page: " + ", ".join(got) + ".")
+    photos = sum(1 for ln in sheet["lines"] if ln.get("image"))
+    if photos:
+        notes.append(f"{photos} product photo{'s' if photos != 1 else ''} taken from the sheet (for products that have none yet).")
     if any(ln["to_confirm"] for ln in sheet["lines"]):
         notes.append("Some quantities are marked 'to be confirmed' on the sheet.")
     made = {p.id: p for ln in sheet["lines"] if ln.get("_prod") and ln["_prod"][1] for p in [ln["_prod"][0]]}
@@ -558,6 +628,7 @@ def apply(db, project, sheet, user):
                       "unit_cost": r["line"]["unit_cost"], "supplier": " ".join(x for x in (r["line"]["supplier"], r["line"]["supplier_ref"]) if x),
                       "supplier_price": r["line"]["supplier_price"], "supplier_currency": r["line"]["supplier_currency"],
                       "old_cost": r.get("old_cost"), "diffs": r.get("diffs", []), "to_confirm": r["line"]["to_confirm"],
+                      "photo": bool(r["line"].get("image")),
                       "product": ({"sku": r["line"]["_prod"][0].sku, "name": r["line"]["_prod"][0].name,
                                    "category": r["line"]["_prod"][0].category, "new": r["line"]["_prod"][1]}
                                   if r["line"].get("_prod") else None)}

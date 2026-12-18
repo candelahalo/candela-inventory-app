@@ -82,7 +82,7 @@ def _sheet_run(file, project_id, db, current, save, new_name=None, new_client=No
     out["project"] = {"id": project.id, "number": project.project_number, "name": project.name,
                       "suggested": not project_id and not made, "new": made}
     try:
-        out.update(costing_sheet.apply(db, project, sheet, current.username))
+        out.update(costing_sheet.apply(db, project, sheet, current.username, save))
         db.flush()
         db.refresh(project)
         c = costing.project_costing(db, project)

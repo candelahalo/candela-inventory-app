@@ -1141,7 +1141,8 @@ def _quotation_excel_response(quotation, db: Session):
     if abs(quotation.total_discount) >= 0.01:
         spec.append(("discount", "Discount", False))
     if delivery_amount or delivery_text:
-        spec.append(("delivery", "Delivery", False))
+        spec.append(("delivery", "Air Freight & Customs" if (quotation.freight_charges or 0) and not quotation.transportation_amount
+                     else "Delivery", False))
     spec.append(("vat", f"VAT {quotation.vat_percent:g}%", False))
     spec.append(("total", "Total", True))
 

@@ -300,7 +300,7 @@ Thank you for the opportunity to quote for your requirements. We are pleased to 
   <div class="totals-box">
     <div class="row"><span>Subtotal</span><span>{{ q.currency }} {{ "{:,.2f}".format(q.subtotal_before_discount) }}</span></div>
     {% if q.total_discount|abs >= 0.01 %}<div class="row discount"><span>Discount</span><span>− {{ q.currency }} {{ "{:,.2f}".format(q.total_discount) }}</span></div>{% endif %}
-    {% if delivery %}<div class="row"><span>Delivery</span><span>{{ q.currency }} {{ "{:,.2f}".format(delivery) }}</span></div>
+    {% if delivery %}<div class="row"><span>{{ 'Air Freight & Customs' if (q.freight_charges or 0) and not q.transportation_amount else 'Delivery' }}</span><span>{{ q.currency }} {{ "{:,.2f}".format(delivery) }}</span></div>
     {% elif q.transportation_is_text %}<div class="row"><span>Delivery</span><span>{{ q.transportation_charges }}</span></div>{% endif %}
     <div class="row"><span>VAT {{ "%g"|format(q.vat_percent) }}%</span><span>{{ q.currency }} {{ "{:,.2f}".format(q.vat_amount) }}</span></div>
     <div class="row grand"><span>Total</span><span>{{ q.currency }} {{ "{:,.2f}".format(q.total_with_vat) }}</span></div>
