@@ -166,6 +166,8 @@ OWN_BRAND_SUPPLIER = "HALO - supplier to confirm (local / China)"
 
 
 def _supplier_of(it):
+    if (getattr(it, "supplier", None) or "").strip():  # from the costing sheet
+        return it.supplier.strip()
     prod = getattr(it, "product", None)
     if prod is not None and prod.supplier:
         return prod.supplier.strip()
@@ -188,6 +190,8 @@ def _order_price(it):
     is ordered at its supplier price in that currency, and one with a landed %
     at its plain AED supplier price (freight and duty aren't paid to the
     supplier); anything else at the AED cost the quotation was made with."""
+    if getattr(it, "supplier_price", None) and (getattr(it, "supplier_currency", None) or "") in ("USD", "EUR", "AED"):
+        return it.supplier_currency, it.supplier_price  # the costing sheet's supplier price
     prod = getattr(it, "product", None)
     if prod is not None and prod.cost_amount is not None:
         if prod.cost_currency in ("USD", "EUR"):

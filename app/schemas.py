@@ -129,6 +129,10 @@ class QuotationItemCreate(BaseModel):
     runs: Optional[str] = None  # lengths a linear light is made in: "9 + 10 + 15"
     options: Optional[dict] = None  # series product: chosen option codes {"power": "15", ...}
     section: Optional[str] = None  # heading this line sits under
+    supplier: Optional[str] = None  # where it's bought (costing sheet); never printed
+    supplier_ref: Optional[str] = None
+    supplier_price: Optional[float] = None
+    supplier_currency: Optional[str] = None
 
 
     @field_validator("image_path")
