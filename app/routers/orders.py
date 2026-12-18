@@ -350,7 +350,7 @@ def combine_orders(payload: CombineIn, db: Session = Depends(get_db),
 
 
 # ---------- what an accepted quotation still needs ordering ----------
-SERVICE_RE = re.compile(r"install|commission|testing|programming|labou?r|supervis|drawing|fee|transport|delivery charge|"
+SERVICE_RE = re.compile(r"install|commission|testing|programming|labou?r|supervis|drawing|\bfees?\b|transport|delivery charge|"
                         r"freight|mobili[sz]ation|engineering|cad\b|site visit", re.I)
 
 

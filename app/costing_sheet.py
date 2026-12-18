@@ -194,6 +194,21 @@ def _xlsx_rows(data):
         wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
     except Exception:
         raise SheetError("That Excel file can't be opened")
+    meta = {}
+    for ws in wb.worksheets:  # the quotation's cover sheet: number, date, client, project
+        for r in ws.iter_rows(max_row=40, values_only=True):
+            cells = [c for c in r if c not in (None, "")]
+            for j, c in enumerate(cells):
+                t = str(c).strip()
+                m = re.match(r"^(quotation no|quote no|date|to|project|subject)\s*:?\s*$", t, re.I)
+                if m and j + 1 < len(cells):
+                    meta.setdefault(m.group(1).lower(), cells[j + 1])
+                m = re.match(r"^(to|project)\s+:\s*(.+)$", t, re.I | re.S)
+                if m:
+                    meta.setdefault(m.group(1).lower(), m.group(2))
+                m = re.match(r"^dear\s+([^,\n]+)", t, re.I)
+                if m:
+                    meta.setdefault("contact", m.group(1).strip())
     for ws in wb.worksheets:
         grid = [list(r) for r in ws.iter_rows(values_only=True)]
         for hi, r in enumerate(grid[:30]):
@@ -229,19 +244,26 @@ def _xlsx_rows(data):
             if not UNITS.match(unit):
                 continue
             desc = [_fix(t) for t in str(g(r, "desc") or "").split("\n") if t.strip()]
+            label = str(g(r, "brand") or "").strip()
+            img = str(g(r, "image") or "").strip()
+            if not label and img and not img.startswith("#"):
+                label = img  # 'DRIVER' typed in the image column
             rows.append({"sl": str(g(r, "sl") or ""), "type": str(g(r, "type") or "").strip(),
-                         "brand": str(g(r, "brand") or "").strip(), "desc": desc,
+                         "brand": label, "desc": desc,
                          "supplier": str(g(r, "supplier") or "").replace("\n", " "), "unit": unit,
                          **{key: num(g(r, key)) for key in NUM_COLS}})
-        return title, rows, totals
+        if meta.get("project"):
+            title = str(meta["project"]).strip(" :")
+        return title, rows, totals, meta
     raise SheetError("No sheet with DESCRIPTION and UNIT headings found")
 
 
 def read(data, filename=""):
+    meta = {}
     if data[:4] == b"%PDF" or data.lstrip()[:5] == b"%PDF-":
         title, rows, totals = _pdf_rows(data)
     elif data[:2] == b"PK":
-        title, rows, totals = _xlsx_rows(data)
+        title, rows, totals, meta = _xlsx_rows(data)
     else:
         raise SheetError("Upload the costing sheet as PDF or Excel (.xlsx)")
     if not rows:
@@ -285,5 +307,168 @@ def read(data, filename=""):
     freight = tot("freight") or tot("customs") or 0.0
     discount = abs(tot("discount") or 0.0)
     grand = next((v for lab, v in totals.items() if lab.startswith("total amount") or lab == "total"), None)
+    qno = str(meta.get("quotation no") or meta.get("quote no") or "").strip() or None
+    qdate = meta.get("date")
+    if qdate is not None and not hasattr(qdate, "year"):
+        m = re.match(r"(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})", str(qdate))
+        if m:
+            from datetime import datetime
+            y = int(m.group(3)); y = y + 2000 if y < 100 else y
+            try:
+                qdate = datetime(y, int(m.group(2)), int(m.group(1)))
+            except ValueError:
+                qdate = None
+        else:
+            qdate = None
+    client = re.sub(r"\s+", " ", str(meta.get("to") or "").strip(" :\n").split("\n")[0]).strip(" :")
     return {"title": re.sub(r"\s+", " ", title).strip(" _-"), "lines": lines, "gross": gross, "freight": freight,
-            "discount": discount, "total": grand}
+            "discount": discount, "total": grand, "quote_number": qno, "quote_date": qdate,
+            "client": client[:120] or None, "contact": meta.get("contact")}
+
+
+# ---------- into the app ----------
+def _words(t):
+    return set(re.findall(r"[a-z0-9]+", (t or "").lower())) - {"retail", "lighting", "the", "and", "costing", "sheet", "r1", "r2", "r3", "r4", "rev"}
+
+
+def suggest_project(db, sheet, filename=""):
+    """The project whose name best matches the sheet's title or file name."""
+    from app import models
+    want = _words(sheet.get("title")) | _words(re.sub(r"\d{1,2}\.\d{1,2}\.\d{2,4}", "", filename or ""))
+    best, score = None, 0.0
+    for p in db.query(models.Project).all():
+        have = _words(p.name)
+        if not have:
+            continue
+        sc = len(have & want) / len(have)
+        if sc > score:
+            best, score = p, sc
+    return best if score >= 0.6 else None
+
+
+def _spec(line):
+    """The quotation description: the spec, with the brand after the model line."""
+    d = line["description"]
+    if line.get("brand") and "brand" not in d.lower():
+        out, done = [], False
+        for t in d.split("\n"):
+            out.append(t)
+            if not done and t.lower().startswith("model"):
+                out.append(f"Brand: {line['brand']}")
+                done = True
+        if not done:
+            out.insert(0, f"Brand: {line['brand']}")
+        d = "\n".join(out)
+    return d
+
+
+def apply(db, project, sheet, user):
+    """Put the sheet on the project's quotation: a new quotation if it has none,
+    otherwise the expected cost and supplier of each matching line. Returns
+    what it did, line by line, and the expected figures after."""
+    from app import models, workflow
+    from app.routers.quotations import _next_quote_number
+    from app.utils import log_activity
+    q = workflow.governing_quotation(project)
+    rows, notes = [], []
+    if q is None:
+        stage = project.status.value if project.status else "enquiry"
+        status = models.DocStatus.accepted if stage in ("approved", "ordered", "delivered", "installed", "commissioned", "closed") \
+            else models.DocStatus.sent
+        number = sheet.get("quote_number")
+        if not number or db.query(models.Quotation).filter(models.Quotation.quote_number == number).first():
+            number = _next_quote_number(db)
+        q = models.Quotation(quote_number=number, customer_id=project.customer_id, project_id=project.id,
+                             status=status, division=project.division, category=project.category, currency="AED",
+                             subject=project.name, freight_charges=sheet["freight"] or 0.0, transportation_charges="0",
+                             vat_percent=5.0)
+        for ln in sheet["lines"]:
+            q.items.append(models.QuotationItem(
+                type_code=ln["type_code"] or None, description=_spec(ln), quantity=ln["qty"], unit_price=ln["unit_price"],
+                unit_cost=ln["unit_cost"], discount_pct=0.0, unit="m" if ln["unit"] == "m" else None,
+                supplier=ln["supplier"] or None, supplier_ref=ln["supplier_ref"] or None,
+                supplier_price=ln["supplier_price"], supplier_currency=ln["supplier_currency"]))
+            rows.append({"action": "add", "line": ln})
+        disc = sheet["discount"] or 0.0
+        if disc and q.items:  # the special discount, spread over every line so the total comes out exact
+            gross = sum(i.quantity * i.unit_price for i in q.items)
+            for i in q.items:
+                i.discount_pct = disc / gross * 100
+            diff = round(gross - disc, 2) - round(sum(i.line_total for i in q.items), 2)
+            if abs(diff) >= 0.005:
+                big = max(q.items, key=lambda i: i.quantity * i.unit_price)
+                big.discount_pct -= diff / (big.quantity * big.unit_price) * 100
+        if sheet.get("quote_date"):
+            q.created_at = sheet["quote_date"]
+        db.add(q)
+        db.flush()
+        workflow.on_quotation_saved(db, q, user, created=True)
+        log_activity(db, user, "quotation", q.id, q.quote_number, "created", "from costing sheet")
+        mode = "new"
+    else:
+        mode = "update"
+        items = list(q.items)
+        groups, cur = {}, ""
+        for i in items:
+            if i.type_code:
+                cur = i.type_code.strip().upper()
+            groups.setdefault(cur, []).append(i)
+        used = set()
+        for ln in sheet["lines"]:
+            g = (ln["type_code"] or ln["group"] or "").strip().upper()
+            cands = [i for i in groups.get(g, []) if i.id not in used]
+            hit = None
+            if ln["type_code"]:
+                hit = next((i for i in cands if (i.type_code or "").strip().upper() == g), None)
+            else:
+                want = _words(ln["description"])
+                best, score = None, 0.0
+                for i in cands:
+                    if i.type_code:
+                        continue
+                    have = _words(i.description or (i.product.name if i.product else ""))
+                    sc = len(want & have) / max(1, min(len(want), len(have)))
+                    if sc > score:
+                        best, score = i, sc
+                hit = best if score >= 0.5 else None
+            if not hit:
+                rows.append({"action": "missing", "line": ln})
+                continue
+            used.add(hit.id)
+            diffs = []
+            if hit.quantity != ln["qty"]:
+                diffs.append(f"qty {hit.quantity} in the app")
+            if abs((hit.unit_price or 0) - ln["unit_price"]) > 0.005:
+                diffs.append(f"price {hit.unit_price:,.2f} in the app")
+            old = hit.unit_cost or 0.0
+            hit.unit_cost = ln["unit_cost"]
+            if ln["supplier"] or ln["supplier_price"]:
+                hit.supplier, hit.supplier_ref = ln["supplier"] or hit.supplier, ln["supplier_ref"] or hit.supplier_ref
+                hit.supplier_price, hit.supplier_currency = ln["supplier_price"], ln["supplier_currency"]
+            rows.append({"action": "cost", "line": ln, "old_cost": old, "diffs": diffs})
+        if any(r["action"] == "missing" for r in rows):
+            notes.append("Lines marked 'Not on the quotation' are not added: add them to the quotation by hand if they belong.")
+        if abs((q.freight_charges or 0) - (sheet["freight"] or 0)) > 0.005:
+            notes.append(f"Freight on the sheet {sheet['freight'] or 0:,.2f}; on the quotation {q.freight_charges or 0:,.2f} (not changed).")
+        log_activity(db, user, "quotation", q.id, q.quote_number, "updated", "expected costs from costing sheet")
+    db.flush()
+    db.refresh(q)
+    sheet_total = sheet.get("total")
+    if sheet_total is not None and abs(q.grand_total - sheet_total) > 0.5:
+        notes.append(f"The quotation's total is {q.grand_total:,.2f}; the sheet's is {sheet_total:,.2f}.")
+    if sheet.get("client") and project.customer and sheet["client"].lower()[:12] not in \
+            f"{project.customer.company or ''} {project.customer.name or ''}".lower():
+        notes.append(f"The sheet is addressed to {sheet['client']}; the project's client is "
+                     f"{project.customer.company or project.customer.name} (not changed).")
+    if any(ln["to_confirm"] for ln in sheet["lines"]):
+        notes.append("Some quantities are marked 'to be confirmed' on the sheet.")
+    return {"mode": mode, "quotation": {"id": q.id, "number": q.quote_number, "status": q.status.value,
+                                        "items": q.gross_total, "freight": q.freight_charges or 0.0, "total": q.grand_total,
+                                        "cost": q.total_cost},
+            "rows": [{"action": r["action"], "type_code": r["line"]["type_code"], "label": r["line"]["label"],
+                      "qty": r["line"]["qty"], "unit": r["line"]["unit"], "unit_price": r["line"]["unit_price"],
+                      "unit_cost": r["line"]["unit_cost"], "supplier": " ".join(x for x in (r["line"]["supplier"], r["line"]["supplier_ref"]) if x),
+                      "supplier_price": r["line"]["supplier_price"], "supplier_currency": r["line"]["supplier_currency"],
+                      "old_cost": r.get("old_cost"), "diffs": r.get("diffs", []), "to_confirm": r["line"]["to_confirm"]}
+                     for r in rows],
+            "notes": notes}

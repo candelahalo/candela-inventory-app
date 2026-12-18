@@ -9,6 +9,24 @@
   <div class="head-actions" id="c-actions"></div>
 </div>
 <div id="c-body"></div>
+
+<!-- Upload a costing sheet: preview, then save onto the project's quotation -->
+<div id="cs-overlay" class="modal-overlay" onclick="if (event.target === this) closeSheet()">
+  <div class="modal-card cs-card" role="dialog" aria-modal="true" aria-labelledby="cs-title">
+    <h2 id="cs-title">Upload costing sheet</h2>
+    <p class="modal-sub">PDF or Excel. You see what it does before anything is saved: a project with no quotation gets one made from the sheet;
+      a project with a quotation gets each line's expected cost and supplier.</p>
+    <div class="cs-pick">
+      <div class="field"><label>Project</label><select id="cs-project"><option value="">Choose the sheet first…</option></select></div>
+      <div class="field"><label>Costing sheet</label><input type="file" id="cs-file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+    </div>
+    <div id="cs-out"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeSheet()">Cancel</button>
+      <button type="button" class="btn" id="cs-save" disabled>Save</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block script %}
@@ -22,11 +40,77 @@ const STAGE_LABEL = { ordered: 'Ordered', ready: 'Ready at supplier', shipped: '
 const state = c => c.final ? '<span class="badge po-delivered">Final</span>'
   : `<span class="badge po-shipped">${c.warnings.length ? c.warnings.length + ' to complete' : c.not_ordered + ' not ordered'}</span>`;
 
+// ---------- costing sheet upload ----------
+let csFile = null, csProjects = null, csFixed = null;
+const UPLOAD_BTN = '<button class="btn" onclick="openSheet()">Upload costing sheet</button>';
+async function openSheet(fixedId) {
+  csFixed = fixedId || null; csFile = null;
+  document.getElementById('cs-file').value = '';
+  document.getElementById('cs-out').innerHTML = '';
+  document.getElementById('cs-save').disabled = true;
+  if (!csProjects) csProjects = (await api('/projects/')).sort((a, b) => a.name.localeCompare(b.name));
+  document.getElementById('cs-project').innerHTML = '<option value="">Match it from the sheet</option>'
+    + csProjects.map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(p.project_number)}</option>`).join('');
+  document.getElementById('cs-project').value = csFixed || '';
+  document.getElementById('cs-overlay').classList.add('open');
+}
+function closeSheet() { document.getElementById('cs-overlay').classList.remove('open'); }
+async function sendSheet(path) {
+  const fd = new FormData();
+  fd.append('file', csFile);
+  const pid = document.getElementById('cs-project').value;
+  if (pid) fd.append('project_id', pid);
+  const res = await fetch(path, { method: 'POST', headers: authHeaders(), body: fd });
+  if (res.status === 401) { signOut(); throw new Error('Signed out'); }
+  let j = null; try { j = await res.json(); } catch (e) {}
+  if (!res.ok) throw new Error(j && typeof j.detail === 'string' ? j.detail : res.statusText);
+  return j;
+}
+async function previewSheet() {
+  if (!csFile) return;
+  const out = document.getElementById('cs-out'), save = document.getElementById('cs-save');
+  out.innerHTML = '<p class="muted-note">Reading the sheet…</p>'; save.disabled = true;
+  let r;
+  try { r = await sendSheet('/costing/sheet/preview'); } catch (err) { out.innerHTML = `<p class="muted-note overdue-text">${esc(err.message)}</p>`; return; }
+  if (r.project) document.getElementById('cs-project').value = r.project.id;
+  const sh = r.sheet;
+  const head = `<div class="cs-sum"><strong>${esc(r.title || r.file)}</strong> · ${r.lines} lines · items ${n2(sh.items)} · freight ${n2(sh.freight)} · discount ${n2(sh.discount)} · total ${n2(sh.total)} · cost ${n2(sh.cost)}</div>`;
+  if (r.need_project) { out.innerHTML = head + '<p class="muted-note overdue-text">No project matches this sheet. Choose the project above.</p>'; return; }
+  const what = r.mode === 'new'
+    ? `<div class="imp-banner">Will make quotation <strong>${esc(r.quotation.number)}</strong> (${esc(r.quotation.status)}) on <strong>${esc(r.project.name)}</strong>${r.project.suggested ? ' <span class="muted">(matched from the sheet: change above if wrong)</span>' : ''}.</div>`
+    : `<div class="imp-banner">Will fill the expected costs on <strong>${esc(r.quotation.number)}</strong> of <strong>${esc(r.project.name)}</strong>${r.project.suggested ? ' <span class="muted">(matched from the sheet)</span>' : ''}. Prices and quantities are not changed.</div>`;
+  const badge = a => a === 'add' ? '<span class="badge imp-new">Add</span>' : a === 'cost' ? '<span class="badge imp-upd">Cost</span>' : '<span class="badge imp-chk">Not on the quotation</span>';
+  const rows = r.rows.map(x => `<tr><td>${badge(x.action)}</td><td>${x.type_code ? `<strong>${esc(x.type_code)}</strong> ` : ''}${esc(x.label)}
+      ${x.to_confirm ? '<div class="sub imp-warn">quantity to be confirmed</div>' : ''}${x.diffs.length ? `<div class="sub imp-warn">${x.diffs.map(esc).join(' · ')}</div>` : ''}</td>
+    <td class="num">${x.qty} ${x.unit === 'm' ? 'm' : ''}</td><td class="num">${n2(x.unit_price)}</td>
+    <td class="num">${n2(x.unit_cost)}${x.old_cost != null && Math.abs(x.old_cost - x.unit_cost) > 0.005 ? `<div class="sub">was ${n2(x.old_cost)}</div>` : ''}</td>
+    <td>${esc(x.supplier || '—')}${x.supplier_price ? `<div class="sub">${esc(x.supplier_currency || '')} ${n2(x.supplier_price)}</div>` : ''}</td></tr>`).join('');
+  const c = r.costing;
+  out.innerHTML = head + what + (r.notes.length ? `<ul class="imp-notes cs-notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '')
+    + `<div class="cs-wrap"><table class="imp-table"><thead><tr><th></th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Expected cost</th><th>Supplier</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    + `<div class="cs-tot">Quotation ${n2(r.quotation.total)} · expected cost ${n2(c.expected_cost)} · expected profit <strong>${n2(c.expected_profit)}</strong> (${pctText(c.expected_pct)})</div>`;
+  save.disabled = false;
+}
+document.getElementById('cs-file').addEventListener('change', e => { csFile = e.target.files[0] || null; previewSheet(); });
+document.getElementById('cs-project').addEventListener('change', previewSheet);
+document.getElementById('cs-save').addEventListener('click', async () => {
+  const btn = document.getElementById('cs-save');
+  if (!document.getElementById('cs-project').value) { toast('Choose the project', true); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const r = await sendSheet('/costing/sheet/save');
+    closeSheet(); toast(`Costing sheet saved on ${r.quotation.number}`);
+    location.href = '/costing?project=' + r.project.id;
+  } catch (err) { toast(err.message, true); btn.disabled = false; }
+  finally { btn.textContent = 'Save'; }
+});
+
 function renderList(rows) {
+  document.getElementById('c-actions').innerHTML = UPLOAD_BTN;
   body.innerHTML = '<div class="panel"><div id="c-table"></div></div>';
   DataTable.render({
     containerId: 'c-table', storageKey: 'costing', rows,
-    emptyMessage: 'No projects with an accepted quotation or a supplier order yet.',
+    emptyMessage: 'No projects with costing yet. Upload a costing sheet to start.',
     columns: [
       { key: 'name', label: 'Project', value: c => c.project.name,
         render: c => `<a class="panel-link" href="/costing?project=${c.project.id}">${esc(c.project.name)}</a><div class="sub">${esc(c.project.number)} · ${esc(c.project.customer)}</div>` },
@@ -44,7 +128,7 @@ function renderList(rows) {
 function renderProject(c) {
   document.getElementById('c-title').textContent = c.project.name;
   document.getElementById('c-sub').textContent = [c.project.number, c.project.customer, c.quotation && c.quotation.number, 'AED, without VAT'].filter(Boolean).join(' · ');
-  document.getElementById('c-actions').innerHTML = `<a class="btn btn-ghost" href="/costing">All projects</a><a class="btn btn-ghost" href="/projects/view/${c.project.id}">Open project</a>`;
+  document.getElementById('c-actions').innerHTML = `<a class="btn btn-ghost" href="/costing">All projects</a><a class="btn btn-ghost" href="/projects/view/${c.project.id}">Open project</a><button class="btn" onclick="openSheet(${c.project.id})">Upload costing sheet</button>`;
   const kpi = (num, label, cls = '') => `<div class="kpi"><div class="kpi-num ${cls}">${num}</div><div class="kpi-label">${label}</div></div>`;
   const diff = c.forecast_cost - c.expected_cost;
   const row = (label, e, f, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${e}</td><td class="num">${f}</td></tr>`;

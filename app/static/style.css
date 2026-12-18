@@ -1491,3 +1491,12 @@ table.dt td .dt-name { display: block; min-width: 150px; }
 .imp-foot { display: flex; justify-content: flex-end; gap: 10px; margin: 6px 0 30px; }
 .badge.imp-upd { background: #FBEFDB; color: var(--amber-deep); }
 .badge.imp-chk { background: #F7E2DC; color: var(--red); }
+/* Project costing: costing sheet upload */
+.modal-card.cs-card { width: min(980px, calc(100vw - 32px)); max-width: none; }
+.cs-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+.cs-sum { font-size: 13px; margin: 6px 0 10px; color: var(--ink); }
+.cs-wrap { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; margin-top: 10px; }
+.cs-wrap .num { text-align: right; white-space: nowrap; }
+.cs-tot { margin-top: 10px; font-size: 13.5px; text-align: right; }
+.cs-notes { margin: 6px 0; }
+@media (max-width: 700px) { .cs-pick { grid-template-columns: 1fr; } }
