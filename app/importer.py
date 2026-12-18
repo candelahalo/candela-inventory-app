@@ -38,6 +38,128 @@ def _ilike(col, text):
     return col.ilike((text or "").strip())
 
 
+def _words(t):
+    import re
+    return re.findall(r"[a-z0-9']+", (t or "").lower())
+
+
+def _match_projects(db, name):
+    """Projects whose name is this name, or contains it / is contained in it word for word."""
+    want = _words(name)
+    if not want:
+        return []
+    exact = db.query(models.Project).filter(_ilike(models.Project.name, name)).all()
+    if exact:
+        return exact
+    out = []
+    for pr in db.query(models.Project).all():
+        have = _words(pr.name)
+        if not have:
+            continue
+        a, b = (have, want) if len(have) <= len(want) else (want, have)
+        if any(b[i:i + len(a)] == a for i in range(len(b) - len(a) + 1)):
+            out.append(pr)
+    return out
+
+
+def projects_list(raw, filename=""):
+    """An Excel list of projects (SL NO, DATE OF RECEIVING, PROJECT NAME,
+    ENQUIRY RECEIVED FROM, CONTACT PERSON, DOCS SHARED, PO, STATUS, REMARKS...)
+    as import data. Columns are found by their headings."""
+    import io
+    import re
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
+    except Exception:
+        raise ImportError_("That Excel file can't be opened")
+    ws = wb.worksheets[0]
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    hdr_i, cols = None, {}
+    for i, r in enumerate(rows[:15]):
+        names = [re.sub(r"\s+", " ", str(c or "")).strip().upper() for c in r]
+        if any("PROJECT" in n for n in names) and any("STATUS" in n or "RECEIV" in n for n in names):
+            hdr_i = i
+            for j, n in enumerate(names):
+                for key, test in (("name", lambda n: "PROJECT" in n and "NAME" in n), ("date", lambda n: "RECEIV" in n and "DATE" in n),
+                                  ("company", lambda n: "RECEIVED FROM" in n or n in ("CLIENT", "CUSTOMER", "COMPANY")),
+                                  ("contact", lambda n: "CONTACT" in n), ("last", lambda n: "LAST" in n and "DATE" in n),
+                                  ("docs", lambda n: n.startswith("DOCS SHARED")), ("pending", lambda n: "PENDING" in n),
+                                  ("po", lambda n: n == "PO" or n.startswith("PO ") or n == "CLIENT PO"),
+                                  ("status", lambda n: n == "STATUS"), ("remarks", lambda n: "REMARK" in n)):
+                    if key not in cols and test(n):
+                        cols[key] = j
+            break
+    if hdr_i is None or "name" not in cols:
+        raise ImportError_("No 'PROJECT NAME' column found in the first sheet")
+    get = lambda r, k: (r[cols[k]] if k in cols and cols[k] < len(r) else None)
+
+    def day(v):
+        if v is None or v == "":
+            return None
+        if hasattr(v, "strftime"):
+            return v.strftime("%Y-%m-%d")
+        m = re.match(r"\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})", str(v))
+        if not m:
+            return None
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        y = y + 2000 if y < 100 else y
+        try:
+            return datetime(y, mo, d).strftime("%Y-%m-%d")
+        except ValueError:
+            return None
+
+    def txt(v):
+        return re.sub(r"\s+", " ", str(v)).strip() if v not in (None, "") else ""
+
+    customers, projects = {}, []
+    for r in rows[hdr_i + 1:]:
+        name = txt(get(r, "name"))
+        if not name:
+            continue
+        company, contact = txt(get(r, "company")), txt(get(r, "contact"))
+        ckey = (company or contact or "Unknown client").lower()
+        if ckey not in customers:
+            customers[ckey] = {"key": ckey, "name": contact or company or "Unknown client",
+                               "company": company or None, "category": "retail"}
+        status, po, docs = txt(get(r, "status")).upper(), txt(get(r, "po")).lower(), txt(get(r, "docs"))
+        if status in ("WON", "AWARDED", "APPROVED"):
+            stage = "approved"
+        elif status in ("LOST", "CANCELLED", "CANCELED"):
+            stage = "closed"
+        elif re.search(r"quot|proposal|tds", docs, re.I):
+            stage = "quoted"
+        else:
+            stage = "enquiry"
+        notes = []
+        if contact:
+            notes.append(f"Contact: {contact}" + (f" ({company})" if company else ""))
+        if day(get(r, "date")):
+            notes.append(f"Enquiry received: {day(get(r, 'date'))}")
+        if docs:
+            notes.append(f"Docs shared{' ' + day(get(r, 'last')) if day(get(r, 'last')) else ''}: {docs}")
+        if txt(get(r, "pending")) and txt(get(r, "pending")).lower() not in ("no", "nil", "none", "-"):
+            notes.append(f"Pending: {txt(get(r, 'pending'))}")
+        if po:
+            notes.append(f"Client PO: {'received' if po.startswith('y') else 'not received'}")
+        if status:
+            notes.append(f"Status in list: {status}")
+        if txt(get(r, "remarks")):
+            notes.append(f"Remarks: {txt(get(r, 'remarks'))}")
+        projects.append({"key": f"p{len(projects)}", "name": name[:255], "match": name, "customer": ckey,
+                         "division": "lighting", "category": "retail", "status": stage, "created": day(get(r, "date")),
+                         "notes": "\n".join(notes), "rename": True, "soft": True})
+    if not projects:
+        raise ImportError_("No projects found under the headings")
+    return {"title": f"Projects list: {filename or ws.title} ({len(projects)} projects)",
+            "notes": ["Projects already in the app are found by name and kept; only a later stage (e.g. WON → Approved) "
+                      "and empty notes are filled in.",
+                      "WON → Approved. Quotation / proposal / TDS shared → Quoted. Otherwise → Enquiry.",
+                      "The client is the 'Enquiry received from' company; the contact person goes on the customer and in the project notes.",
+                      "Division Lighting, category Retail."],
+            "customers": list(customers.values()), "projects": projects}
+
+
 def run(db, data, user):
     """Make (or find) everything in the file. Returns what was done, row by row."""
     from app.routers.orders import _next_po_number, _restage
@@ -59,7 +181,8 @@ def run(db, data, user):
         name = (c.get("name") or "").strip()
         if not name:
             raise ImportError_("A customer has no name")
-        cu = db.query(models.Customer).filter(_ilike(models.Customer.name, name)).first() \
+        cu = db.query(models.Customer).filter(_ilike(models.Customer.company, c.get("company") or name)).first() \
+            or db.query(models.Customer).filter(_ilike(models.Customer.name, name)).first() \
             or db.query(models.Customer).filter(_ilike(models.Customer.company, name)).first()
         if cu:
             row("Customer", "existing", cu.company or cu.name)
@@ -68,7 +191,7 @@ def run(db, data, user):
             db.add(cu)
             db.flush()
             log_activity(db, user, "customer", cu.id, cu.name, "created", "import")
-            row("Customer", "create", name)
+            row("Customer", "create", c.get("company") or name, f"contact {name}" if c.get("company") and c["company"] != name else "")
         customers[c.get("key") or name] = cu
 
     # ---- projects
@@ -79,14 +202,36 @@ def run(db, data, user):
         if p.get("project_number"):
             found = db.query(models.Project).filter(models.Project.project_number == p["project_number"]).all()
         elif match:
-            found = db.query(models.Project).filter(models.Project.name.ilike(f"%{match}%")).all()
+            found = _match_projects(db, match)
         if len(found) > 1:
+            if p.get("soft"):  # from a list: flag it and go on with the rest
+                row("Project", "check", p["name"], "matches more than one project in the app: "
+                    + ", ".join(f"{x.project_number} {x.name}" for x in found) + " — not imported, fix by hand")
+                continue
             raise ImportError_(f"More than one project matches '{match}': "
                                + ", ".join(f"{x.project_number} {x.name}" for x in found)
                                + ". Put the right project_number in the file.")
         if found:
             pr = found[0]
-            row("Project", "existing", f"{pr.project_number} {pr.name}")
+            changes = []
+            new_name = (p.get("name") or "").strip()
+            if p.get("rename") and new_name and new_name.lower() != pr.name.lower() and pr.name.lower() in new_name.lower():
+                changes.append(f"renamed from '{pr.name}'")
+                pr.name = new_name[:255]
+            if p.get("status"):
+                order = [x.value for x in models.ProjectStatus]
+                st = models.ProjectStatus(p["status"])
+                if order.index(st.value) > order.index(pr.status.value):
+                    changes.append(f"stage {pr.status.value} → {st.value}")
+                    pr.status = st
+                    pr.status_history.append(models.ProjectStatusHistory(status=st, notes="Stage from the projects list (import)"))
+            if p.get("notes") and not (pr.notes or "").strip():
+                pr.notes = p["notes"]
+                changes.append("notes added")
+            if changes:
+                log_activity(db, user, "project", pr.id, f"{pr.project_number} — {pr.name}", "updated", "import: " + ", ".join(changes))
+            row("Project", "update" if changes else "existing", f"{pr.project_number} {pr.name}",
+                ", ".join(changes) if changes else "kept as it is")
         else:
             cu = customers.get(p.get("customer"))
             if not cu:
@@ -94,11 +239,17 @@ def run(db, data, user):
             st = models.ProjectStatus(p.get("status") or "enquiry")
             pr = models.Project(project_number=workflow.next_project_number(db), name=p["name"], customer_id=cu.id,
                                 division=p.get("division"), category=p.get("category"), notes=p.get("notes"), status=st)
+            if p.get("created"):
+                pr.created_at = _d(p["created"])
             db.add(pr)
             db.flush()
-            pr.status_history.append(models.ProjectStatusHistory(status=st, notes="Project created (import)"))
+            h = models.ProjectStatusHistory(status=st, notes="Project created (import)")
+            if p.get("created") and hasattr(h, "changed_at"):
+                h.changed_at = _d(p["created"])
+            pr.status_history.append(h)
             log_activity(db, user, "project", pr.id, f"{pr.project_number} — {pr.name}", "created", "import")
-            row("Project", "create", f"{pr.project_number} {pr.name}", f"customer {cu.company or cu.name} · {st.value}")
+            row("Project", "create", f"{pr.project_number} {pr.name}",
+                f"customer {cu.company or cu.name} · {st.value}" + (f" · enquiry {p['created']}" if p.get("created") else ""))
         projects[key] = pr
         touched.append(pr)
 
@@ -276,10 +427,12 @@ def run(db, data, user):
     # what Project costing will show afterwards
     check = []
     for pr in dict.fromkeys(touched):
+        if not (data.get("orders") or data.get("quotations")):
+            break
         db.refresh(pr)
         c = costing.project_costing(db, pr)
         check.append({"project": f"{pr.project_number} {pr.name}", "quoted": c["net"], "expected_cost": c["expected_cost"],
                       "actual_cost": c["actual_cost"], "shipping": c["shipping"], "forecast_cost": c["forecast_cost"],
                       "forecast_profit": c["forecast_profit"], "warnings": c["warnings"]})
     return {"title": data.get("title") or "Import", "rows": rows, "check": check, "notes": warnings,
-            "creates": sum(1 for r in rows if r["action"] == "create")}
+            "creates": sum(1 for r in rows if r["action"] in ("create", "update"))}

@@ -1489,3 +1489,5 @@ table.dt td .dt-name { display: block; min-width: 150px; }
 .imp-warn { color: var(--amber-deep); }
 .imp-notes { margin: 0; padding-left: 18px; font-size: 13.5px; }
 .imp-foot { display: flex; justify-content: flex-end; gap: 10px; margin: 6px 0 30px; }
+.badge.imp-upd { background: #FBEFDB; color: var(--amber-deep); }
+.badge.imp-chk { background: #F7E2DC; color: var(--red); }

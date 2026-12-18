@@ -4,14 +4,14 @@
 <div class="page-head">
   <div>
     <h1>Import data</h1>
-    <p>Choose the import file. You'll see what it makes before anything is saved. Running the same file twice adds nothing.</p>
+    <p>Choose an import file, or an Excel list of projects. You'll see what it makes before anything is saved. Running the same file twice adds nothing.</p>
   </div>
   <div class="head-actions"><a class="btn btn-ghost" href="/settings">Back to Settings</a></div>
 </div>
 
 <div class="panel imp-pick">
   <label class="btn" for="imp-file">Choose import file</label>
-  <input type="file" id="imp-file" accept=".json,application/json" hidden>
+  <input type="file" id="imp-file" accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
   <span class="muted" id="imp-name">No file chosen</span>
 </div>
 <div id="imp-out"></div>
@@ -36,10 +36,11 @@ async function send(path) {
 function render(r) {
   const groups = {};
   r.rows.forEach(x => { (groups[x.kind] = groups[x.kind] || []).push(x); });
-  const act = a => a === 'create' ? '<span class="badge imp-new">New</span>' : '<span class="badge imp-have">Already in the app</span>';
+  const act = a => a === 'create' ? '<span class="badge imp-new">New</span>' : a === 'update' ? '<span class="badge imp-upd">Update</span>'
+    : a === 'check' ? '<span class="badge imp-chk">Check</span>' : '<span class="badge imp-have">Already in the app</span>';
   const head = r.saved
-    ? `<div class="imp-banner ok">Saved. ${r.creates} record${r.creates === 1 ? '' : 's'} made. Open <a href="/costing">Project costing</a>, <a href="/orders">Orders</a> or <a href="/shipments">Shipments</a> to see them.</div>`
-    : `<div class="imp-banner">Preview only: <strong>nothing is saved yet.</strong> ${r.creates ? `${r.creates} new record${r.creates === 1 ? '' : 's'} below.` : 'Everything in this file is already in the app.'}</div>`;
+    ? `<div class="imp-banner ok">Saved. ${r.creates} record${r.creates === 1 ? '' : 's'} made or updated. Open <a href="/costing">Project costing</a>, <a href="/orders">Orders</a> or <a href="/shipments">Shipments</a> to see them.</div>`
+    : `<div class="imp-banner">Preview only: <strong>nothing is saved yet.</strong> ${r.creates ? `${r.creates} new or updated record${r.creates === 1 ? '' : 's'} below.` : 'Everything in this file is already in the app.'}</div>`;
   const notes = r.notes.length ? `<div class="panel"><h3 class="imp-h">Notes in the file</h3><ul class="imp-notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>` : '';
   const sections = Object.entries(groups).map(([k, list]) => `
     <div class="panel"><h3 class="imp-h">${esc(k)}s <span class="muted">(${list.length})</span></h3>
@@ -56,7 +57,7 @@ function render(r) {
   document.getElementById('imp-out').innerHTML = `<h2 class="imp-title">${esc(r.title)}</h2>${head}${notes}${sections}${check}${foot}`;
   const btn = document.getElementById('imp-save');
   if (btn) btn.addEventListener('click', async () => {
-    if (!confirm(`Save ${r.creates} new record${r.creates === 1 ? '' : 's'} into the app?`)) return;
+    if (!confirm(`Save ${r.creates} new or updated record${r.creates === 1 ? '' : 's'} into the app?`)) return;
     btn.disabled = true; btn.textContent = 'Saving…';
     try { const s = await send('/import/save'); render(s); toast('Import saved'); window.scrollTo(0, 0); }
     catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = 'Save all of this'; }

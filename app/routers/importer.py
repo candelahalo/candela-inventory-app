@@ -14,6 +14,11 @@ def _load(file):
     raw = file.file.read(5 * 1024 * 1024 + 1)
     if len(raw) > 5 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="That file is too big for an import file")
+    if raw[:2] == b"PK":  # Excel: a list of projects
+        try:
+            return importer.projects_list(raw, file.filename or "")
+        except importer.ImportError_ as e:
+            raise HTTPException(status_code=400, detail=str(e))
     try:
         return json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
