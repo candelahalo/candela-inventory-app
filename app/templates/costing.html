@@ -126,10 +126,11 @@ async function previewSheet() {
       ${x.to_confirm ? '<div class="sub imp-warn">quantity to be confirmed</div>' : ''}${x.diffs.length ? `<div class="sub imp-warn">${x.diffs.map(esc).join(' · ')}</div>` : ''}</td>
     <td class="num">${x.qty} ${x.unit === 'm' ? 'm' : ''}</td><td class="num">${n2(x.unit_price)}</td>
     <td class="num">${n2(x.unit_cost)}${x.old_cost != null && Math.abs(x.old_cost - x.unit_cost) > 0.005 ? `<div class="sub">was ${n2(x.old_cost)}</div>` : ''}</td>
-    <td>${esc(x.supplier || '—')}${x.supplier_price ? `<div class="sub">${esc(x.supplier_currency || '')} ${n2(x.supplier_price)}</div>` : ''}</td></tr>`).join('');
+    <td>${esc(x.supplier || '—')}${x.supplier_price ? `<div class="sub">${esc(x.supplier_currency || '')} ${n2(x.supplier_price)}</div>` : ''}</td>
+    <td>${x.product ? `${x.product.new ? '<span class="badge imp-new">New</span>' : '<span class="badge imp-have">In Products</span>'}<div class="sub cs-prod">${esc(x.product.sku)}<br>${esc(x.product.name)}</div>` : '—'}</td></tr>`).join('');
   const c = r.costing;
   out.innerHTML = head + what + (r.notes.length ? `<ul class="imp-notes cs-notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '')
-    + `<div class="cs-wrap"><table class="imp-table"><thead><tr><th></th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Expected cost</th><th>Supplier</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    + `<div class="cs-wrap"><table class="imp-table"><thead><tr><th></th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Expected cost</th><th>Supplier</th><th>Product</th></tr></thead><tbody>${rows}</tbody></table></div>`
     + `<div class="cs-tot">Quotation ${n2(r.quotation.total)} · expected cost ${n2(c.expected_cost)} · expected profit <strong>${n2(c.expected_profit)}</strong> (${pctText(c.expected_pct)})</div>`;
   save.disabled = false;
 }

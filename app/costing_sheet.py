@@ -297,7 +297,9 @@ def read(data, filename=""):
                       "unit": "m" if re.match(r"^(m|mtrs?|rm|lm)$", r["unit"], re.I) else "pcs", "qty": int(round(qty)),
                       "qty_text": qty, "unit_price": round(price, 2), "unit_cost": round(landed or 0.0, 4),
                       "supplier": sup, "supplier_ref": ref, "supplier_price": r["sup_price"], "supplier_currency": cur,
-                      "to_confirm": any("to be confirmed" in t.lower() for t in r["desc"])})
+                      "to_confirm": any("to be confirmed" in t.lower() for t in r["desc"]),
+                      "_raw": {"sl": "1" if main else "", "_desc": [t for t in r["desc"] if "to be confirmed" not in t.lower()],
+                               "_brandcol": r["brand"], "_lead": (r["desc"][0] if r["desc"] else r["brand"])}})
     def tot(*keys):
         for lab, v in totals.items():
             if all(k in lab for k in keys):
@@ -362,6 +364,81 @@ def _spec(line):
     return d
 
 
+def _category_fix(d, ln):
+    """Where the general guess finds nothing (or the wrong thing): from the spec's Type line and the unit."""
+    name = (d.get("name") or "").lower()
+    spec = (d.get("spec") or "").lower()
+    if "profile" in name:
+        return "Accessories"
+    if "driver" in name:
+        return "Drivers"
+    if re.search(r"connector|end\s?cap|live end|feeder|track channel|suspension", name) and ln.get("group"):
+        return "Track Accessories"
+    if d.get("category"):
+        return d["category"]
+    typ = re.search(r"type\s*:\s*([^\n]+)", spec)
+    typ = typ.group(1) if typ else ""
+    if ln["unit"] == "m" or re.search(r"w\s*/\s*m|strip|\bline\b", name + " " + typ):
+        return "Strip Light"
+    if "track" in typ:
+        return "48V Track Light" if "48v" in spec else "230V Track Light"
+    if "semi" in typ and "recess" in typ:
+        return "Semi Recessed Light"
+    if "recess" in typ or "downlight" in typ:
+        return "Downlight"
+    if "spot" in typ:
+        return "Spotlight"
+    if "surface" in typ or "wall" in typ or "panel" in name or "pendant" in typ:
+        return "Surface Mounted"
+    return None
+
+
+def _products(db, sheet, user):
+    """The product each line stands for: found in the product list (same item
+    seen before) or made new from the sheet, the same way a quotation PDF import
+    makes them. Returns [(product, is_new)] in line order."""
+    from app import models
+    from app.naming import standard_name, standard_sku
+    from app.pdf_import import product_defs
+    from app.utils import log_activity
+    items = [dict(ln["_raw"]) for ln in sheet["lines"]]
+    product_defs(items, "lighting")
+    out, by_key = [], {}
+    for ln, it in zip(sheet["lines"], items):
+        d = it["_product"]
+        key = d["key"][:500]
+        if key in by_key:
+            out.append((by_key[key], False))
+            continue
+        prod = db.query(models.Product).filter(models.Product.match_key == key).first()
+        new = prod is None
+        if new:
+            d["category"] = _category_fix(d, ln)
+            name = standard_name(d["name"], d["brand"], d["category"])
+            base = standard_sku(d["name"], d["brand"], d["category"]) or d["sku"] or "ITEM"
+            sku, n = base, 2
+            while db.query(models.Product).filter(models.Product.sku == sku).first():
+                sku, n = f"{base[:60]}-{n}", n + 1
+            prod = models.Product(
+                sku=sku, name=name, brand=d["brand"], category=d["category"], product_type=d["product_type"],
+                supplier=ln["supplier"] or None, unit="m" if ln["unit"] == "m" else "pcs",
+                cost_currency="AED", cost_amount=round(ln["unit_cost"], 4), landed_pct=0.0, cost_price=round(ln["unit_cost"], 4),
+                selling_price=ln["unit_price"], reorder_level=0, is_active=True, spec_summary=d["spec"], match_key=key)
+            db.add(prod)
+            db.flush()
+            log_activity(db, user, "product", prod.id, f"{prod.sku} — {prod.name}", "created", "from costing sheet")
+        else:
+            if not prod.is_active:
+                prod.is_active = True
+            if not prod.supplier and ln["supplier"]:
+                prod.supplier = ln["supplier"]
+            if not prod.cost_price and ln["unit_cost"]:
+                prod.cost_currency, prod.cost_amount, prod.landed_pct, prod.cost_price = "AED", ln["unit_cost"], 0.0, ln["unit_cost"]
+        by_key[key] = prod
+        out.append((prod, new))
+    return out
+
+
 def apply(db, project, sheet, user):
     """Put the sheet on the project's quotation: a new quotation if it has none,
     otherwise the expected cost and supplier of each matching line. Returns
@@ -382,8 +459,11 @@ def apply(db, project, sheet, user):
                              status=status, division=project.division, category=project.category, currency="AED",
                              subject=project.name, freight_charges=sheet["freight"] or 0.0, transportation_charges="0",
                              vat_percent=5.0)
-        for ln in sheet["lines"]:
+        prods = _products(db, sheet, user)
+        for ln, (prod, is_new) in zip(sheet["lines"], prods):
+            ln["_prod"] = (prod, is_new)
             q.items.append(models.QuotationItem(
+                product_id=prod.id, product=prod,
                 type_code=ln["type_code"] or None, description=_spec(ln), quantity=ln["qty"], unit_price=ln["unit_price"],
                 unit_cost=ln["unit_cost"], discount_pct=0.0, unit="m" if ln["unit"] == "m" else None,
                 supplier=ln["supplier"] or None, supplier_ref=ln["supplier_ref"] or None,
@@ -414,7 +494,9 @@ def apply(db, project, sheet, user):
                 cur = i.type_code.strip().upper()
             groups.setdefault(cur, []).append(i)
         used = set()
-        for ln in sheet["lines"]:
+        prods = _products(db, sheet, user)
+        for ln, pr in zip(sheet["lines"], prods):
+            ln["_prod"] = pr
             g = (ln["type_code"] or ln["group"] or "").strip().upper()
             cands = [i for i in groups.get(g, []) if i.id not in used]
             hit = None
@@ -435,6 +517,8 @@ def apply(db, project, sheet, user):
                 rows.append({"action": "missing", "line": ln})
                 continue
             used.add(hit.id)
+            if not hit.product_id:
+                hit.product_id, hit.product = ln["_prod"][0].id, ln["_prod"][0]
             diffs = []
             if hit.quantity != ln["qty"]:
                 diffs.append(f"qty {hit.quantity} in the app")
@@ -462,13 +546,20 @@ def apply(db, project, sheet, user):
                      f"{project.customer.company or project.customer.name} (not changed).")
     if any(ln["to_confirm"] for ln in sheet["lines"]):
         notes.append("Some quantities are marked 'to be confirmed' on the sheet.")
-    return {"mode": mode, "quotation": {"id": q.id, "number": q.quote_number, "status": q.status.value,
+    made = {p.id: p for ln in sheet["lines"] if ln.get("_prod") and ln["_prod"][1] for p in [ln["_prod"][0]]}
+    if made:
+        notes.insert(0, f"{len(made)} new product{'s' if len(made) != 1 else ''} will be added to Products (shown 'New'); "
+                        "items already in Products are reused.")
+    return {"mode": mode, "new_products": len(made), "quotation": {"id": q.id, "number": q.quote_number, "status": q.status.value,
                                         "items": q.gross_total, "freight": q.freight_charges or 0.0, "total": q.grand_total,
                                         "cost": q.total_cost},
             "rows": [{"action": r["action"], "type_code": r["line"]["type_code"], "label": r["line"]["label"],
                       "qty": r["line"]["qty"], "unit": r["line"]["unit"], "unit_price": r["line"]["unit_price"],
                       "unit_cost": r["line"]["unit_cost"], "supplier": " ".join(x for x in (r["line"]["supplier"], r["line"]["supplier_ref"]) if x),
                       "supplier_price": r["line"]["supplier_price"], "supplier_currency": r["line"]["supplier_currency"],
-                      "old_cost": r.get("old_cost"), "diffs": r.get("diffs", []), "to_confirm": r["line"]["to_confirm"]}
+                      "old_cost": r.get("old_cost"), "diffs": r.get("diffs", []), "to_confirm": r["line"]["to_confirm"],
+                      "product": ({"sku": r["line"]["_prod"][0].sku, "name": r["line"]["_prod"][0].name,
+                                   "category": r["line"]["_prod"][0].category, "new": r["line"]["_prod"][1]}
+                                  if r["line"].get("_prod") else None)}
                      for r in rows],
             "notes": notes}
