@@ -1506,3 +1506,6 @@ table.dt td .dt-name { display: block; min-width: 150px; }
 @media (max-width: 760px) { .cs-new { grid-template-columns: 1fr; } }
 .cs-prod { font-size: 11.5px; line-height: 1.35; max-width: 230px; }
 .cs-leg { font-weight: 600; white-space: nowrap; color: var(--muted); }
+.kpis.kpis-5 { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1100px) { .kpis.kpis-5 { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px) { .kpis.kpis-5 { grid-template-columns: repeat(2, 1fr); } }

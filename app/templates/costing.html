@@ -177,8 +177,9 @@ function renderProject(c) {
   const diff = c.forecast_cost - c.expected_cost;
   const row = (label, e, f, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${e}</td><td class="num">${f}</td></tr>`;
   body.innerHTML = `
-    <div class="kpis">
+    <div class="kpis kpis-5">
       ${kpi(n2(c.net), 'Quoted')}
+      ${kpi(n2(c.expected_cost), 'Expected cost')}
       ${kpi(n2(c.actual_cost), 'Actual cost so far')}
       ${kpi(`${n2(c.expected_profit)} <small>${pctText(c.expected_pct)}</small>`, 'Expected profit')}
       ${kpi(`${n2(c.forecast_profit)} <small>${pctText(c.forecast_pct)}</small>`, c.final ? 'Actual profit' : 'Forecast profit', c.forecast_profit < 0 ? 'overdue-text' : '')}
