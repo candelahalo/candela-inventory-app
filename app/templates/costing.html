@@ -43,6 +43,7 @@ const body = document.getElementById('c-body');
 const n2 = v => fmtNum(v, 2);
 const pctText = v => v == null ? '—' : v.toFixed(1) + '%';
 const STAGE_LABEL = { ordered: 'Ordered', ready: 'Ready at supplier', shipped: 'Shipped', arrived: 'Arrived', cleared: 'Customs cleared', received: 'In stock', delivered: 'Delivered' };
+const pendingText = c => [c.not_ordered ? `${c.not_ordered} not ordered` : '', c.warnings.length ? `${c.warnings.length} to complete` : ''].filter(Boolean).join(' · ');
 const state = c => c.final ? '<span class="badge po-delivered">Final</span>'
   : `<span class="badge po-shipped">${c.warnings.length ? c.warnings.length + ' to complete' : c.not_ordered + ' not ordered'}</span>`;
 
@@ -162,8 +163,9 @@ function renderList(rows) {
       { key: 'exp', label: 'Expected cost', numeric: true, value: c => c.expected_cost, render: c => n2(c.expected_cost) },
       { key: 'act', label: 'Actual so far', numeric: true, value: c => c.actual_cost, render: c => n2(c.actual_cost) },
       { key: 'ep', label: 'Expected profit', numeric: true, value: c => c.expected_profit, render: c => `${n2(c.expected_profit)}<div class="sub">${pctText(c.expected_pct)}</div>` },
-      { key: 'fp', label: 'Forecast profit', numeric: true, value: c => c.forecast_profit,
-        render: c => `<strong class="${c.forecast_profit < 0 ? 'overdue-text' : ''}">${n2(c.forecast_profit)}</strong><div class="sub">${pctText(c.forecast_pct)}</div>` },
+      { key: 'ap', label: 'Actual profit', numeric: true, value: c => c.final ? c.forecast_profit : -1e15,
+        render: c => c.final ? `<strong class="${c.forecast_profit < 0 ? 'overdue-text' : ''}">${n2(c.forecast_profit)}</strong><div class="sub">${pctText(c.forecast_pct)}</div>`
+          : `<span class="muted">Pending</span><div class="sub">${esc(pendingText(c))}</div>` },
       { key: 'st', label: 'Status', value: c => c.final ? 0 : 1 + c.warnings.length, render: state },
     ],
   });
@@ -180,9 +182,10 @@ function renderProject(c) {
     <div class="kpis kpis-5">
       ${kpi(n2(c.net), 'Quoted')}
       ${kpi(n2(c.expected_cost), 'Expected cost')}
-      ${kpi(n2(c.actual_cost), 'Actual cost so far')}
+      ${kpi(n2(c.actual_cost), c.final ? 'Actual cost' : 'Actual cost so far')}
       ${kpi(`${n2(c.expected_profit)} <small>${pctText(c.expected_pct)}</small>`, 'Expected profit')}
-      ${kpi(`${n2(c.forecast_profit)} <small>${pctText(c.forecast_pct)}</small>`, c.final ? 'Actual profit' : 'Forecast profit', c.forecast_profit < 0 ? 'overdue-text' : '')}
+      ${c.final ? kpi(`${n2(c.forecast_profit)} <small>${pctText(c.forecast_pct)}</small>`, 'Actual profit', c.forecast_profit < 0 ? 'overdue-text' : '')
+        : kpi('<span class="muted">Pending</span>', `Actual profit · ${esc(pendingText(c))}`)}
     </div>
     ${c.warnings.length || c.drafts.length ? `<div class="panel"><h2>To complete</h2><ul class="c-warn">${c.warnings.map(w => `<li>${esc(w)}</li>`).join('')}
       ${c.drafts.length ? `<li>Draft orders not counted: ${c.drafts.map(esc).join(', ')}</li>` : ''}</ul></div>` : ''}
