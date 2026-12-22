@@ -229,6 +229,16 @@ function renderProject(c) {
   if (!s || s.role !== 'admin') { body.innerHTML = '<div class="panel"><p>Project costing is for admins only.</p></div>'; return; }
   try { projectId ? renderProject(await api('/costing/' + encodeURIComponent(projectId))) : renderList(await api('/costing/')); }
   catch (err) { body.innerHTML = `<div class="panel"><p>${esc(err.message)}</p></div>`; }
+  // back from a product page: same place on the page
+  try {
+    const back = JSON.parse(sessionStorage.getItem('costingScroll') || 'null');
+    sessionStorage.removeItem('costingScroll');
+    if (back && back.url === location.pathname + location.search) window.scrollTo(0, back.y);
+  } catch (e) {}
 })();
+document.addEventListener('click', e => {
+  if (!e.target.closest('a[href^="/products/view/"]')) return;
+  try { sessionStorage.setItem('costingScroll', JSON.stringify({ url: location.pathname + location.search, y: window.scrollY })); } catch (err) {}
+});
 </script>
 {% endblock %}

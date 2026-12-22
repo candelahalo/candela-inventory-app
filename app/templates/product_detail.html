@@ -9,7 +9,7 @@
   <div class="head-actions">
     <button class="btn" id="line-preview-btn" title="How this product looks as a line on a quotation, with the edits below (saved or not)">Preview on a quote</button>
     <span id="report-btns"></span>
-    <a href="/products" class="btn btn-ghost" onclick="backToProducts(); return false;">← All products</a></div>
+    <a href="/products" class="btn btn-ghost" id="back-btn" onclick="backToProducts(); return false;">← All products</a></div>
 </div>
 
 <div class="product-detail-grid">
@@ -228,9 +228,26 @@ document.getElementById('photo-input').addEventListener('change', async (e) => {
   finally { e.target.value = ''; }
 });
 
-// Back to the products list (loaded fresh): to the tab we came from,
-// otherwise to the tab of this product's category.
+// Opened from another page (project costing, a quotation…): Save and Back return there.
+// Kept per product, so it survives a reload after a photo or datasheet upload.
+const RETURN_KEY = 'productReturn:' + productId;
+const PAGE_NAMES = { '/costing': 'Project costing', '/quotations': 'Quotations', '/orders': 'Orders', '/projects': 'Projects',
+  '/stock': 'Stock', '/shipments': 'Shipments', '/dashboard': 'Dashboard', '/customers': 'Customers' };
+let returnTo = null;
+try {
+  const r = new URL(document.referrer);
+  if (r.origin === location.origin && PAGE_NAMES[r.pathname]) sessionStorage.setItem(RETURN_KEY, r.pathname + r.search + r.hash);
+  else if (r.origin === location.origin && r.pathname === '/products') sessionStorage.removeItem(RETURN_KEY);
+  returnTo = sessionStorage.getItem(RETURN_KEY);
+} catch (e) { /* no referrer or storage */ }
+if (returnTo) {
+  try { document.getElementById('back-btn').textContent = '← Back to ' + PAGE_NAMES[new URL(returnTo, location.origin).pathname]; } catch (e) {}
+}
+
+// Back to the page we came from; otherwise to the products list (loaded fresh):
+// to the tab we came from, or to the tab of this product's category.
 function backToProducts() {
+  if (returnTo) { try { sessionStorage.removeItem(RETURN_KEY); } catch (e) {} location.href = returnTo; return; }
   let hash = null;
   try {
     const r = new URL(document.referrer);
