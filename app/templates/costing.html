@@ -174,7 +174,7 @@ function renderList(rows) {
 function renderProject(c) {
   document.getElementById('c-title').textContent = c.project.name;
   document.getElementById('c-sub').textContent = [c.project.number, c.project.customer, c.quotation && c.quotation.number, 'AED, without VAT'].filter(Boolean).join(' · ');
-  document.getElementById('c-actions').innerHTML = `<a class="btn btn-ghost" href="/costing">All projects</a><a class="btn btn-ghost" href="/projects/view/${c.project.id}">Open project</a><button class="btn" onclick="openSheet(${c.project.id})">Upload costing sheet</button>`;
+  document.getElementById('c-actions').innerHTML = `<a class="btn btn-ghost" href="/costing">All projects</a><a class="btn btn-ghost" href="/projects/view/${c.project.id}">Open project</a>${c.quotation ? `<button class="btn btn-ghost" title="Open ${esc(c.quotation.number)} as a PDF in a new tab" onclick="withDownloadToken('preview', t => '/quotations/${c.quotation.id}/pdf?token=' + t + '&preview=1')">Preview quote</button>` : ''}<button class="btn" onclick="openSheet(${c.project.id})">Upload costing sheet</button>`;
   const kpi = (num, label, cls = '') => `<div class="kpi"><div class="kpi-num ${cls}">${num}</div><div class="kpi-label">${label}</div></div>`;
   const diff = c.forecast_cost - c.expected_cost;
   const row = (label, e, f, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${e}</td><td class="num">${f}</td></tr>`;
