@@ -415,12 +415,30 @@ function renderLineOptions(block, chosen) {
   html += groups.map(g => {
     const cur = g.choices.some(c => c.code === chosen[g.key]) ? chosen[g.key] : g.choices[0].code;
     return `<label class="li-opt"><span>${escHtml(g.label)}</span><select data-key="${escHtml(g.key)}">${g.choices.map(c =>
-      `<option value="${escHtml(c.code)}"${c.code === cur ? ' selected' : ''}>${escHtml(c.label)}</option>`).join('')}</select></label>`;
+      `<option value="${escHtml(c.code)}"${c.code === cur ? ' selected' : ''}>${escHtml(c.label)}${c.price ? ' (+' + fmtNum(c.price, 0) + ')' : ''}</option>`).join('')}</select></label>`;
   }).join('');
   html += `<span class="li-code mono" title="Ordering code"></span>`;
   row.innerHTML = html;
   row.style.display = '';
   showLineCode(block);
+}
+// Extra price and cost per piece of the chosen options (e.g. a custom finish)
+function optionExtra(block) {
+  const p = lineProduct(block), chosen = lineOptionsChosen(block) || {};
+  let price = 0, cost = 0;
+  for (const g of (p && p.options && p.options.groups) || []) {
+    const c = g.choices.find(x => x.code === chosen[g.key]);
+    if (c) { price += c.price || 0; cost += c.cost || 0; }
+  }
+  return { price, cost };
+}
+// Price and cost hold the extras last added (data-extra-*): swap them for the new ones
+function applyOptionExtra(block) {
+  const e = optionExtra(block);
+  const oldP = parseFloat(block.dataset.extraPrice || 0), oldC = parseFloat(block.dataset.extraCost || 0);
+  if (e.price !== oldP) { const el = block.querySelector('.li-price'); el.value = +((parseFloat(el.value) || 0) + e.price - oldP).toFixed(2); }
+  if (e.cost !== oldC) { const el = block.querySelector('.li-cost'); el.value = +((parseFloat(el.value) || 0) + e.cost - oldC).toFixed(2); }
+  block.dataset.extraPrice = e.price; block.dataset.extraCost = e.cost;
 }
 function lineCode(block) {
   const p = lineProduct(block), chosen = lineOptionsChosen(block) || {};
@@ -456,6 +474,8 @@ function applyLineOptions(block) {
   }
   block.querySelector('.li-desc').value = lines.join('\n').replace(/^\n+|\n+$/g, '');
   showLineCode(block);
+  applyOptionExtra(block);
+  if (typeof recalcMargins === 'function') recalcMargins();
 }
 
 function lineRow(item) {
@@ -731,6 +751,7 @@ function addLine(item) {
     if (opt.value) {
       priceInput.value = opt.dataset.price;
       block.querySelector('.li-cost').value = opt.dataset.cost || 0;
+      block.dataset.extraPrice = 0; block.dataset.extraCost = 0;
       descArea.value = AUTOMATION_CATEGORIES.includes(opt.dataset.category || '') ? oneLine(opt.dataset.spec, opt.textContent.split(' · ')[0]) : (opt.dataset.spec || '');
       block.dataset.lineImage = '';  // show the chosen product's photo
       unitInput.value = '';
@@ -770,6 +791,8 @@ function addLine(item) {
     if (block.querySelector('.li-opts-row select[data-key]')) applyLineOptions(block);
   } else {
     renderLineOptions(block, item.options);  // saved line: show its options, keep its price and text
+    const e = optionExtra(block);  // its saved price and cost already hold the extras
+    block.dataset.extraPrice = e.price; block.dataset.extraCost = e.cost;
   }
   block.querySelector('.li-type').addEventListener('input', e => { delete e.target.dataset.auto; });
   block.querySelectorAll('.li-qty, .li-price, .li-cost, .li-disc').forEach(el => {

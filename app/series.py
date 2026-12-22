@@ -12,8 +12,8 @@ option codes, e.g. "CHB-S-{power}":
                  "choices": [{"label": "12W", "code": "12"}, ...]},
                 ...]}
 
-Prices are the size's own; a dearer option (e.g. DALI) is priced by hand on
-the quote line.
+Prices are the size's own. A choice may add an extra price and cost per
+piece (a custom finish, DALI); the quote line adds them when it is picked.
 """
 import re
 
@@ -35,7 +35,17 @@ def clean(options):
             cl = str(c.get("label") or "").strip()[:60]
             if not cl:
                 continue
-            choices.append({"label": cl, "code": str(c.get("code") or "").strip()[:20]})
+            ch = {"label": cl, "code": str(c.get("code") or "").strip()[:20]}
+            for k in ("price", "cost"):  # extra per piece for this choice (e.g. a custom finish)
+                try:
+                    v = round(float(c.get(k) or 0), 2)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail=f"Extra {k} for '{cl}' is not a number")
+                if v < 0:
+                    raise HTTPException(status_code=400, detail=f"Extra {k} for '{cl}' can't be below 0")
+                if v:
+                    ch[k] = v
+            choices.append(ch)
         if not label or not choices:
             continue
         if not key or key in keys:

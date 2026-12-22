@@ -280,6 +280,8 @@ function optChoiceRow(c) {
   const v = x => escHtml(x == null ? '' : String(x));
   return `<tr><td><input class="oc-label" value="${v(c.label)}" placeholder="e.g. DALI"></td>
     <td><input class="oc-code mono" value="${v(c.code)}" placeholder="4"></td>
+    <td><input class="oc-price" type="number" step="0.01" min="0" value="${c.price ? v(c.price) : ''}" placeholder="0"></td>
+    <td><input class="oc-cost" type="number" step="0.01" min="0" value="${c.cost ? v(c.cost) : ''}" placeholder="0"></td>
     <td><button type="button" class="btn btn-ghost btn-sm" onclick="this.closest('tr').remove()" title="Remove">×</button></td></tr>`;
 }
 function addOptGroup(g) {
@@ -290,7 +292,7 @@ function addOptGroup(g) {
   el.innerHTML = `<div class="opt-group-head"><input class="og-label" value="${escHtml(g.label || '')}" placeholder="Option, e.g. Dimming">
       <span class="mono muted og-key"></span>
       <button type="button" class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="this.closest('.opt-group').remove()">Remove option</button></div>
-    <table><thead><tr><th>Choice</th><th style="width:90px">Code</th><th style="width:34px"></th></tr></thead>
+    <table><thead><tr><th>Choice</th><th style="width:90px">Code</th><th style="width:100px" title="Added to the unit price on the quote, per piece (AED)">+ Price</th><th style="width:100px" title="Added to the unit cost, per piece (AED)">+ Cost</th><th style="width:34px"></th></tr></thead>
       <tbody>${g.choices.map(optChoiceRow).join('')}</tbody></table>
     <button type="button" class="btn btn-ghost btn-sm" onclick="this.previousElementSibling.tBodies[0].insertAdjacentHTML('beforeend', optChoiceRow())">+ Choice</button>`;
   const label = el.querySelector('.og-label');
@@ -305,6 +307,7 @@ function collectOptions() {
     label: el.querySelector('.og-label').value.trim(),
     choices: [...el.querySelectorAll('tbody tr')].map(tr => ({
       label: tr.querySelector('.oc-label').value.trim(), code: tr.querySelector('.oc-code').value.trim(),
+      price: parseFloat(tr.querySelector('.oc-price').value) || 0, cost: parseFloat(tr.querySelector('.oc-cost').value) || 0,
     })).filter(c => c.label),
   })).filter(g => g.label && g.choices.length);
   const code = document.getElementById('opt-code').value.trim();
