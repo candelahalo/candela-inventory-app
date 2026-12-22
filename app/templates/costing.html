@@ -210,7 +210,7 @@ function renderProject(c) {
     containerId: 'c-lines', storageKey: 'costing-lines', rows: c.lines, emptyMessage: 'No items.',
     columns: [
       { key: 'leg', label: 'Legend', value: r => r.type_code || '', render: r => `<span class="cs-leg">${esc(r.type_code || '')}</span>` },
-      { key: 'item', label: 'Item', value: r => r.text, render: r => `<div class="c-item">${esc(r.text)}</div>${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${r.quoted ? '' : '<span class="badge po-shipped">Not on quotation</span>'}` },
+      { key: 'item', label: 'Item', value: r => r.text, render: r => `<div class="c-item">${r.product_id ? `<a class="panel-link" href="/products/view/${r.product_id}">${esc(r.text)}</a>` : esc(r.text)}</div>${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${r.quoted ? '' : '<span class="badge po-shipped">Not on quotation</span>'}` },
       { key: 'q', label: 'Quoted', numeric: true, value: r => r.needed, render: r => r.needed },
       { key: 'o', label: 'Ordered', numeric: true, value: r => r.site_qty + r.from_stock + r.spare_qty,
         render: r => `${r.site_qty + r.spare_qty + r.from_stock}${r.spare_qty ? `<div class="sub nowrap">${r.spare_qty} spare</div>` : ''}${r.from_stock ? `<div class="sub nowrap">${r.from_stock} from stock</div>` : ''}${r.missing ? `<div class="sh-warn nowrap">${r.missing} to order</div>` : ''}` },
