@@ -729,7 +729,7 @@ def _legend_groups(quotation):
     joins the group above it. Each group: (legend, section, [(position, item)])."""
     groups, pos = [], 0
     for it in quotation.items:
-        pos += 10
+        pos += 1
         code = (it.type_code or "").strip()
         if not groups or (code and code != groups[-1][0]) or (it.section or "") != groups[-1][1]:
             groups.append([code, it.section or "", []])
