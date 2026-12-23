@@ -1583,3 +1583,4 @@ table.types-table .tt-remind { width: 64px; }
 .modal-card.ns-card { width: min(640px, calc(100vw - 32px)); max-width: none; }
 .ns-card .form-grid input, .ns-card .form-grid select { width: 100%; box-sizing: border-box; }
 .modal-card.pv-card { width: min(560px, calc(100vw - 32px)); max-width: none; }
+.qc-cat { min-width: 170px; margin-bottom: 4px; }

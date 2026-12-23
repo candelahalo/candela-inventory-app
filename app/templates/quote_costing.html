@@ -55,8 +55,8 @@ function render() {
     if (r.section && r.section !== lastSection) head = `<tr class="qc-sec"><td colspan="${locked ? 15 : 16}">${esc(r.section)}</td></tr>`;
     lastSection = r.section;
     return head + `<tr data-i="${i}">
-      <td class="qc-leg">${locked ? esc(r.type_code) : `<input class="qc-in qc-legin" data-f="type_code" value="${esc(r.type_code)}" placeholder="D1">`}</td>
-      <td class="qc-item">${!r.id && !r.product_id ? `<input class="qc-in qc-pick" data-f="pick" list="qc-products" value="${esc(r.name || '')}" placeholder="Search a product, or type a name">`
+      <td class="qc-leg">${locked ? esc(r.type_code) : `<input class="qc-in qc-legin" data-f="type_code" value="${esc(r.type_code)}" placeholder="—">`}</td>
+      <td class="qc-item">${!r.id && !r.product_id ? pickerHtml(r, i)
         : r.product_id ? `<a class="panel-link" href="/products/view/${r.product_id}">${esc(r.name)}</a>` : esc(r.name)}${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${!r.id ? '<div class="sub qc-new">new line</div>' : ''}</td>
       <td class="num">${locked ? r.qty : `<input class="qc-in num qc-qty" data-f="qty" type="number" min="1" step="1" value="${r.qty}">`}<div class="sub">${esc(r.unit)}</div></td>
       <td><input class="qc-in qc-sup" data-f="supplier" value="${esc(r.supplier)}" placeholder="Supplier"></td>
@@ -91,7 +91,7 @@ function render() {
       <th class="num">Total<br>cost</th><th class="num">Total<br>selling</th><th class="num">Profit</th><th class="num">Margin</th>${locked ? '' : '<th></th>'}
     </tr></thead><tbody>${rows || `<tr><td colspan="16" class="muted qc-empty">No lines yet. Add the first one below.</td></tr>`}</tbody><tfoot><tr id="qc-foot"></tr></tfoot></table></div>
     ${locked ? '' : '<button type="button" class="btn btn-ghost btn-sm qc-add" onclick="addLine()">+ Add line</button>'}
-    <datalist id="qc-products">${(PRODUCTS || []).map(p => `<option value="${esc(prodLabel(p))}">`).join('')}</datalist></div>`;
+    </div>`;
   D.lines.forEach((r, i) => refreshRow(i));
   refreshTotals();
 }
@@ -136,6 +136,12 @@ body.addEventListener('input', e => {
   const tr = e.target.closest('tr[data-i]'), f = e.target.dataset.f;
   if (!tr || !f) return;
   const i = +tr.dataset.i, r = D.lines[i];
+  if (f === 'cat') {
+    r._cat = e.target.value; r.name = '';
+    render();
+    const pick = rowEl(i).querySelector('.qc-pick'); if (pick) pick.focus();
+    return;
+  }
   if (f === 'pick') {
     const p = (PRODUCTS || []).find(x => prodLabel(x) === e.target.value);
     if (p) { useProduct(r, p); render(); markDirty(); return; }
@@ -153,6 +159,24 @@ body.addEventListener('input', e => {
   refreshRow(i); refreshTotals(); markDirty();
 });
 
+// A new line: pick the category first, then a product in it (or a custom item)
+function categories() {
+  const have = [...new Set((PRODUCTS || []).map(p => p.category).filter(Boolean))];
+  const order = (typeof PRODUCT_CATEGORIES !== 'undefined' ? PRODUCT_CATEGORIES : []);
+  return [...order.filter(c => have.includes(c)), ...have.filter(c => !order.includes(c)).sort()];
+}
+function pickerHtml(r, i) {
+  const cat = r._cat || '';
+  const opts = `<option value="">Category…</option>${categories().map(c => `<option value="${esc(c)}"${c === cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+    <option value="__custom"${cat === '__custom' ? ' selected' : ''}>Custom item (type a name)</option>`;
+  const list = cat && cat !== '__custom' ? (PRODUCTS || []).filter(p => p.category === cat) : [];
+  const second = !cat ? '' : cat === '__custom'
+    ? `<input class="qc-in qc-pick" data-f="pick" value="${esc(r.name || '')}" placeholder="Type the item name">`
+    : `<input class="qc-in qc-pick" data-f="pick" list="qc-plist-${i}" value="${esc(r.name || '')}" placeholder="Search ${esc(cat)} (${list.length})">
+       <datalist id="qc-plist-${i}">${list.map(p => `<option value="${esc(prodLabel(p))}">`).join('')}</datalist>`;
+  return `<select class="qc-in qc-cat" data-f="cat">${opts}</select>${second}`;
+}
+
 function useProduct(r, p) {
   const cur = (p.cost_currency || 'AED').toUpperCase();
   Object.assign(r, { product_id: p.id, name: p.name, sku: p.sku, unit: p.unit || 'pcs', supplier: p.supplier || '',
@@ -165,7 +189,7 @@ function addLine() {
     supplier_price: null, supplier_currency: null, fx_rate: null, ship_pct: D.defaults.ship_pct,
     target_margin: D.defaults.target_margin, unit_cost: 0, unit_price: 0, discount_pct: 0 });
   render(); markDirty();
-  const ins = body.querySelectorAll('.qc-pick'); if (ins.length) ins[ins.length - 1].focus();
+  const ins = body.querySelectorAll('.qc-cat'); if (ins.length) ins[ins.length - 1].focus();
 }
 function removeLine(i) {
   const r = D.lines[i];
