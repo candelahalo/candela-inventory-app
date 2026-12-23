@@ -235,7 +235,7 @@ th.num { text-align: right; }
 .line-item-block:last-child { border-bottom: none; }
 .line-item-row {
   display: grid;
-  grid-template-columns: 48px 116px minmax(260px, 3fr) 62px 58px 50px 80px 80px 56px 22px;
+  grid-template-columns: 48px 116px minmax(260px, 3fr) 62px 58px 50px 80px 80px 112px 22px;
   gap: 10px;
   padding: 12px 12px 6px;
   align-items: end;
@@ -1593,3 +1593,6 @@ table.types-table .tt-remind { width: 64px; }
 .co-col legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
 .co-col .field { margin-bottom: 8px; }
 .co-col input, .co-col textarea { width: 100%; }
+.li-disc-wrap { display: flex; gap: 4px; }
+.li-disc-wrap .li-disc { min-width: 0; flex: 1; }
+.li-disc-wrap .li-disc-mode { width: 60px; flex: none; padding-left: 6px; padding-right: 2px; }

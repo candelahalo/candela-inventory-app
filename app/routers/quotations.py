@@ -182,6 +182,13 @@ def _add_items(quotation, payload, db: Session):
         # the product's cost price changes later.
         if item_data.get("unit_cost") is None:
             item_data["unit_cost"] = prod.cost_price if prod else 0.0
+        amt = item_data.get("discount_amount")
+        if amt:  # given as an amount per unit: the % follows from it
+            if amt < 0 or amt > (item_data.get("unit_price") or 0):
+                raise HTTPException(status_code=400, detail="A line's discount amount is more than its unit price.")
+            item_data["discount_pct"] = amt / item_data["unit_price"] * 100
+        else:
+            item_data["discount_amount"] = None
         quotation.items.append(models.QuotationItem(**item_data))
 
 
@@ -671,7 +678,7 @@ def revise_quotation(quotation_id: int, db: Session = Depends(get_db), current: 
             product_id=item.product_id, unit=item.unit, image_path=item.image_path,
             type_code=item.type_code, description=item.description,
             quantity=item.quantity, unit_price=item.unit_price, unit_cost=item.unit_cost,
-            discount_pct=item.discount_pct, runs=item.runs, options=item.options, section=item.section,
+            discount_pct=item.discount_pct, discount_amount=item.discount_amount, runs=item.runs, options=item.options, section=item.section,
             supplier=item.supplier, supplier_ref=item.supplier_ref,
             supplier_price=item.supplier_price, supplier_currency=item.supplier_currency,
             fx_rate=item.fx_rate, ship_pct=item.ship_pct, target_margin=item.target_margin))

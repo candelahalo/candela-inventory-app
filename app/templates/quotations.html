@@ -444,6 +444,13 @@ function applyOptionExtra(block) {
   if (e.cost !== oldC) { const el = block.querySelector('.li-cost'); el.value = +((parseFloat(el.value) || 0) + e.cost - oldC).toFixed(2); }
   block.dataset.extraPrice = e.price; block.dataset.extraCost = e.cost;
 }
+// A line's discount as a %: typed as a %, or as an amount off each unit
+function lineDiscPct(block) {
+  const v = parseFloat(block.querySelector('.li-disc').value) || 0;
+  if (block.querySelector('.li-disc-mode').value !== 'amt') return v;
+  const price = parseFloat(block.querySelector('.li-price').value) || 0;
+  return price ? v / price * 100 : 0;
+}
 function lineCode(block) {
   const p = lineProduct(block), chosen = lineOptionsChosen(block) || {};
   const pattern = (p && p.options && p.options.code) || '';
@@ -505,7 +512,10 @@ function lineRow(item) {
       <div class="field"><label>Unit</label><input class="li-unit" maxlength="16" value="${item && item.unit ? escHtml(item.unit) : ''}" title="Leave empty to use the product's unit"></div>
       <div class="field"><label>Unit price</label><input class="li-price" type="number" step="0.01" value="${item ? item.unit_price : 0}"></div>
       <div class="field li-cost-field"><label>Unit cost</label><input class="li-cost" type="number" step="0.01" value="${item && item.unit_cost ? item.unit_cost : 0}"></div>
-      <div class="field"><label>Disc %</label><input class="li-disc" type="number" step="0.1" value="${item ? item.discount_pct : 0}"></div>
+      <div class="field"><label>Discount</label><div class="li-disc-wrap">
+        <input class="li-disc" type="number" step="0.01" min="0" value="${item ? (item.discount_amount ? item.discount_amount : (item.discount_pct || 0)) : 0}">
+        <select class="li-disc-mode" title="Discount as a percentage, or as an amount off each unit">
+          <option value="pct"${item && item.discount_amount ? '' : ' selected'}>%</option><option value="amt"${item && item.discount_amount ? ' selected' : ''}>AED</option></select></div></div>
       <button type="button" class="remove-line" onclick="removeLine(this.closest('.line-item-block'))" title="Remove line">×</button>
     </div>
     <div class="li-opts-row" style="display:none"></div>
@@ -799,6 +809,7 @@ function addLine(item) {
     block.dataset.extraPrice = e.price; block.dataset.extraCost = e.cost;
   }
   block.querySelector('.li-type').addEventListener('input', e => { delete e.target.dataset.auto; });
+  block.querySelector('.li-disc-mode').addEventListener('change', () => { if (typeof recalcMargins === 'function') recalcMargins(); });
   block.querySelectorAll('.li-qty, .li-price, .li-cost, .li-disc').forEach(el => {
     el.addEventListener('input', recalcMargins);
   });
@@ -871,7 +882,7 @@ function recalcMargins() {
     const qty = parseFloat(block.querySelector('.li-qty').value) || 0;
     const price = parseFloat(block.querySelector('.li-price').value) || 0;
     const unitCost = parseFloat(block.querySelector('.li-cost').value) || 0;
-    const disc = parseFloat(block.querySelector('.li-disc').value) || 0;
+    const disc = lineDiscPct(block);
 
     const lineTotal = qty * price * (1 - disc / 100);
     const lineCost = qty * unitCost;
@@ -1370,7 +1381,8 @@ function collectQuotationPayload() {
     quantity: parseInt(block.querySelector('.li-qty').value),
     unit_price: parseFloat(block.querySelector('.li-price').value),
     unit_cost: parseFloat(block.querySelector('.li-cost').value || 0),
-    discount_pct: parseFloat(block.querySelector('.li-disc').value || 0),
+    discount_pct: lineDiscPct(block),
+    discount_amount: block.querySelector('.li-disc-mode').value === 'amt' ? (parseFloat(block.querySelector('.li-disc').value) || null) : null,
     runs: block.querySelector('.li-runs').value.trim() || null,
     ...(block.dataset.sup ? JSON.parse(block.dataset.sup) : {}),
   }));

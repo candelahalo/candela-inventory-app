@@ -320,6 +320,7 @@ class QuotationItem(Base):
     unit_price = Column(Float, nullable=False)
     unit_cost = Column(Float, default=0.0)  # snapshot of product cost at quoting time, so margin stays historically accurate
     discount_pct = Column(Float, default=0.0)
+    discount_amount = Column(Float)  # discount typed as an amount per unit; discount_pct is worked out from it
     # Lengths a linear / custom light is made in, as typed: "9 + 10 + 15"
     runs = Column(String(255))
     options = Column(JSON)  # chosen options {"power": "15", "beam": "36", ...} for a series product

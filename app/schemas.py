@@ -126,6 +126,7 @@ class QuotationItemCreate(BaseModel):
     unit_price: float
     unit_cost: Optional[float] = None  # omitted on create -> snapshotted from the product
     discount_pct: float = 0.0
+    discount_amount: Optional[float] = None  # per unit, when the discount is given as an amount
     runs: Optional[str] = None  # lengths a linear light is made in: "9 + 10 + 15"
     options: Optional[dict] = None  # series product: chosen option codes {"power": "15", ...}
     section: Optional[str] = None  # heading this line sits under

@@ -319,7 +319,7 @@ Thank you for the opportunity to quote for your requirements. We are pleased to 
         </td>
         <td class="center fig">{{ item.unit or (p.unit if p else 'pcs') }}</td>
         <td class="center fig">{{ "%g"|format(item.quantity) }}</td>
-        <td class="num fig">{{ "{:,.2f}".format(item.unit_price) }}{% if item.discount_pct %}<span class="item-disc">−{{ "%.1f"|format(item.discount_pct) }}%</span>{% endif %}</td>
+        <td class="num fig">{{ "{:,.2f}".format(item.unit_price) }}{% if item.discount_pct %}<span class="item-disc">disc. {% if item.discount_amount %}−{{ "{:,.2f}".format(item.discount_amount) }}{% else %}−{{ "%g"|format(item.discount_pct|round(2)) }}%{% endif %}</span>{% endif %}</td>
         <td class="num fig amt">{{ "{:,.2f}".format(item.line_total) }}</td>
       </tr>
       {% endfor %}

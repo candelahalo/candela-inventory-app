@@ -221,7 +221,7 @@ tr.sec td { padding: 12px 0 2px; font-size: 12px; font-weight: 700; text-transfo
         {% if item.print_description %}<div class="ds">{{ item.print_description }}</div>{% endif %}
         {% if item.runs %}<div class="ds">Runs: {{ item.runs_text }}</div>{% endif %}
       </td>
-      <td class="num mono">{{ q.currency }} {{ "{:,.2f}".format(item.unit_price) }}{% if item.discount_pct %}<div class="disc">−{{ "%.1f"|format(item.discount_pct) }}% disc.</div>{% endif %}</td>
+      <td class="num mono">{{ q.currency }} {{ "{:,.2f}".format(item.unit_price) }}{% if item.discount_pct %}<div class="disc">disc. {% if item.discount_amount %}−{{ q.currency }} {{ "{:,.2f}".format(item.discount_amount) }}{% else %}−{{ "%g"|format(item.discount_pct|round(2)) }}%{% endif %}</div>{% endif %}</td>
       <td class="num mono">{{ q.currency }} {{ "{:,.2f}".format(item.line_total) }}</td>
     </tr>
     {% endfor %}
