@@ -1540,3 +1540,11 @@ tr.qc-nocost td.qc-leg { box-shadow: inset 3px 0 0 #e0b04c; }
 .qc-under .qc-sugg { font-size: 11px; }
 .qc-th-sub { text-transform: none; color: var(--amber-deep); font-weight: 500; }
 .qc-item a { white-space: normal; }
+/* Documents: AI reading of a scan */
+.doc-ai { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; font-size: 13px; background: var(--paper-2); color: var(--ink-2, #4a4538); }
+.doc-ai.ok { background: #eef7ee; color: #2f6b3a; }
+.doc-ai.warn { background: #fdf3e3; color: #8a5a12; }
+.doc-ai.busy { color: var(--muted); }
+#doc-form .ai-filled { background: #fff8e1; border-color: #e0b04c; }
+.doc-spin { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border: 2px solid var(--line); border-top-color: var(--amber); border-radius: 50%; animation: doc-spin .8s linear infinite; }
+@keyframes doc-spin { to { transform: rotate(360deg); } }

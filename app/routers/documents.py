@@ -12,9 +12,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app import auth, models
+from app import auth, doc_reader, models
 from app.database import get_db
 from app.utils import log_activity
 
@@ -144,6 +145,42 @@ def create_document(category: str = Form("company"), doc_type: str = Form(...), 
     db.commit()
     db.refresh(d)
     return _out(d)
+
+
+class AiKeyIn(BaseModel):
+    key: str = ""
+
+
+@router.get("/ai")
+def ai_status(db: Session = Depends(get_db), current: models.User = Depends(auth.require_admin)):
+    key = doc_reader.get_key(db)
+    return {"enabled": bool(key), "key": doc_reader.masked(key)}
+
+
+@router.put("/ai")
+def ai_set_key(payload: AiKeyIn, db: Session = Depends(get_db), current: models.User = Depends(auth.require_admin)):
+    key = payload.key.strip()
+    if key and not key.startswith("sk-ant-"):
+        raise HTTPException(status_code=400, detail="That doesn't look like an Anthropic API key (it starts with sk-ant-)")
+    row = db.get(models.AppSetting, doc_reader.KEY) or models.AppSetting(key=doc_reader.KEY)
+    row.value = key
+    db.add(row)
+    log_activity(db, current.username, "settings", None, "AI document reading", "updated", "key set" if key else "key removed")
+    db.commit()
+    return {"enabled": bool(key), "key": doc_reader.masked(key)}
+
+
+@router.post("/read")
+def read_document(file: UploadFile = File(...), db: Session = Depends(get_db),
+                  current: models.User = Depends(auth.require_admin)):
+    """Read type, holder, number and dates off a scan. Nothing is saved."""
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in TYPES:
+        raise HTTPException(status_code=400, detail="Attach a PDF, JPG or PNG")
+    data = file.file.read(MAX + 1)
+    if len(data) > MAX:
+        raise HTTPException(status_code=413, detail="That file is over 20 MB")
+    return doc_reader.read(db, data, ext)
 
 
 @router.put("/{doc_id}")

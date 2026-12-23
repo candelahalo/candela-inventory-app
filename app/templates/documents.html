@@ -21,6 +21,7 @@
     <form id="doc-form">
       <input type="hidden" id="doc-id">
       <input type="hidden" id="doc-renew">
+      <div class="doc-ai" id="doc-ai" hidden></div>
       <div class="form-grid">
         <div class="field"><label>Group</label>
           <select name="category" id="doc-cat">
@@ -34,7 +35,7 @@
         <div class="field"><label>Issue date</label><input name="issue_date" type="date"></div>
         <div class="field"><label>Expiry date</label><input name="expiry_date" type="date" id="doc-expiry"></div>
         <div class="field"><label>Remind me (days before expiry)</label><input name="remind_days" type="number" min="0" max="365" value="30"></div>
-        <div class="field"><label id="doc-file-lbl">Scan (PDF, JPG or PNG)</label><input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
+        <div class="field"><label id="doc-file-lbl">Scan (PDF, JPG or PNG)</label><input name="file" type="file" id="doc-file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
         <div class="field span2"><label>Notes</label><textarea name="notes" rows="2" placeholder="e.g. renew through the PRO; needs Ejari first"></textarea></div>
       </div>
       <div class="modal-foot">
@@ -142,10 +143,53 @@ function openDoc(d, renew) {
     : d && d.filename ? `Scan on file: <strong>${esc(d.filename)}</strong>. Choose a file only to replace it.` : '';
   document.getElementById('doc-file-lbl').textContent = renew ? 'New scan (PDF, JPG or PNG)' : 'Scan (PDF, JPG or PNG)';
   document.getElementById('doc-save').textContent = renew ? 'Save renewal' : 'Save';
+  aiNote(aiOn && !d ? 'Choose the scan first: the details are read from it.' : '');
+  f.querySelectorAll('.ai-filled').forEach(x => x.classList.remove('ai-filled'));
   document.getElementById('doc-overlay').classList.add('open');
   setTimeout(() => (renew ? f.expiry_date : f.doc_type).focus(), 50);
 }
 function closeDoc() { document.getElementById('doc-overlay').classList.remove('open'); }
+
+// AI reading: choosing a scan fills type, holder, number and dates; staff check before saving
+let aiOn = false;
+function aiNote(html, cls) {
+  const el = document.getElementById('doc-ai');
+  el.hidden = !html; el.className = 'doc-ai' + (cls ? ' ' + cls : ''); el.innerHTML = html || '';
+}
+document.getElementById('doc-file').addEventListener('change', async e => {
+  const f = document.getElementById('doc-form'), file = e.target.files[0];
+  f.querySelectorAll('.ai-filled').forEach(x => x.classList.remove('ai-filled'));
+  if (!file || !aiOn) { aiNote(''); return; }
+  const id = document.getElementById('doc-id').value, renew = !!document.getElementById('doc-renew').value;
+  aiNote('<span class="doc-spin"></span> Reading the document…', 'busy');
+  const btn = document.getElementById('doc-save'); btn.disabled = true;
+  try {
+    const fd = new FormData(); fd.append('file', file);
+    const res = await fetch('/documents/read', { method: 'POST', headers: authHeaders(), body: fd });
+    if (res.status === 401) { signOut(); return; }
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof r.detail === 'string' ? r.detail : 'Could not read it');
+    if (e.target.files[0] !== file) return;  // another file was chosen meanwhile
+    const filled = [];
+    const put = (name, val, label) => {
+      if (!val) return;
+      const el = f.elements[name];
+      if (el.value === val) return;
+      el.value = val; el.classList.add('ai-filled'); filled.push(label);
+    };
+    // a new document takes everything read; an existing one keeps its type and holder
+    if (!id && r.category && r.category !== f.category.value) { f.category.value = r.category; fillLists(); filled.push('Group'); }
+    if (!id) { put('doc_type', r.doc_type, 'Document'); put('holder', r.holder, HOLDER[f.category.value]); }
+    put('number', r.number, 'Number');
+    put('issue_date', r.issue_date, 'Issue date');
+    put('expiry_date', r.expiry_date, 'Expiry date');
+    aiNote(filled.length ? `Filled from the scan: <strong>${filled.map(esc).join(', ')}</strong>. Please check before saving.`
+      : (r.expiry_date || r.number ? 'Read the scan: the details already match.' : 'Couldn’t find the details on this scan. Please type them.'), filled.length ? 'ok' : '');
+    if (renew && !r.expiry_date) aiNote('No expiry date found on the scan. Please type the new expiry date.', 'warn');
+  } catch (err) {
+    aiNote(esc(err.message) + '. You can still type the details.', 'warn');
+  } finally { btn.disabled = false; }
+});
 const editDoc = id => openDoc(docs.find(d => d.id === id), false);
 const renewDoc = id => openDoc(docs.find(d => d.id === id), true);
 document.getElementById('add-btn').addEventListener('click', () => openDoc(null, false));
@@ -178,6 +222,7 @@ async function deleteDoc(id) {
 }
 function openFile(id) { withDownloadToken('preview', t => `/documents/${id}/file?token=${t}`); }
 
+api('/documents/ai').then(r => { aiOn = r.enabled; }).catch(() => {});
 async function load() {
   docs = await api('/documents/');
   render();

@@ -81,6 +81,19 @@
   </form>
 </div>
 
+<div class="panel" id="ai-card" style="display:none;">
+  <h2>AI document reading</h2>
+  <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px; max-width:760px;">
+    When a scan is uploaded in Documents, the app reads the type, holder, number, issue and expiry date and fills them in for checking.
+    Needs an Anthropic API key (console.anthropic.com → API keys). Costs a few fils per document, billed by Anthropic. The key is never shown again or put in backups. Admin only.
+  </p>
+  <form id="ai-form" class="form-grid" style="max-width:640px;">
+    <div class="field"><label>API key <span id="ai-state" class="muted"></span></label><input id="ai-key" type="password" autocomplete="off" placeholder="sk-ant-…"></div>
+    <div class="form-actions" style="align-self:end;"><button class="btn" type="submit">Save key</button>
+      <button class="btn btn-ghost" type="button" id="ai-remove" style="display:none;">Remove</button></div>
+  </form>
+</div>
+
 <div class="panel" id="import-card" style="display:none;">
   <h2>Import data</h2>
   <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px; max-width:760px;">
@@ -373,11 +386,32 @@ document.getElementById('terms-form').addEventListener('submit', async e => {
   } catch (err) { toast(err.message, true); }
 });
 
+function showAi(r) {
+  document.getElementById('ai-state').textContent = r.enabled ? `· on (${r.key})` : '· off';
+  document.getElementById('ai-remove').style.display = r.enabled ? '' : 'none';
+  document.getElementById('ai-key').value = '';
+}
+async function loadAi() { try { showAi(await api('/documents/ai')); } catch (e) {} }
+document.getElementById('ai-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const key = document.getElementById('ai-key').value.trim();
+  if (!key) { toast('Paste the API key first', true); return; }
+  try { showAi(await api('/documents/ai', { method: 'PUT', body: JSON.stringify({ key }) })); toast('AI reading is on'); }
+  catch (err) { toast(err.message, true); }
+});
+document.getElementById('ai-remove').addEventListener('click', async () => {
+  if (!confirm('Remove the AI key? Documents will no longer be read automatically.')) return;
+  try { showAi(await api('/documents/ai', { method: 'PUT', body: JSON.stringify({ key: '' }) })); toast('AI key removed'); }
+  catch (err) { toast(err.message, true); }
+});
+
 (async () => {
   me = await api('/auth/me');
   if (me.is_admin) {
     document.getElementById('users-card').style.display = '';
     document.getElementById('import-card').style.display = '';
+    document.getElementById('ai-card').style.display = '';
+    loadAi();
     await loadUsers();
   }
   await loadRatesPanel();
