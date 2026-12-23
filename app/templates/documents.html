@@ -9,6 +9,7 @@
   <div class="head-actions"><button class="btn btn-ghost" id="types-btn" title="Add or change document types: their numbers, issuer, repeat and reminder">Document types</button><button class="btn" id="add-btn">+ Add document</button></div>
 </div>
 
+<div class="doc-divs" id="doc-divs" role="tablist"></div>
 <div class="doc-sum" id="doc-sum"></div>
 <div class="tabs" id="doc-tabs" role="tablist"></div>
 <div class="doc-viewbar" id="doc-viewbar" style="display:none">
@@ -85,7 +86,11 @@ const typeOf = name => TYPES.find(t => t.name.toLowerCase() === String(name || '
 const REPEAT = { 1: 'monthly', 3: 'every 3 months', 6: 'every 6 months', 12: 'yearly' };
 let view = 'person';
 const COMPANIES = ['Candela Lighting and Automation LLC', 'Candelaria Light Fittings Trading LLC'];
-let docs = [], activeGroup = 'all';
+let docs = [], allDocs = [], activeGroup = 'all', division = 'candelaria';
+// Two companies, kept apart: each document belongs to one by its Company field
+const DIVISIONS = { candelaria: { label: 'Candelaria Light Fittings Trading', company: 'Candelaria Light Fittings Trading LLC' },
+                    candela: { label: 'Candela Lighting & Automation', company: 'Candela Lighting and Automation LLC' } };
+const docDivisionOf = d => { const c = (d.company || '').toLowerCase(); return c.includes('candelaria') ? 'candelaria' : c.includes('candela') ? 'candela' : ''; };
 const ADMIN = (() => { const s = getSession(); return !!(s && s.role === 'admin'); })();
 
 function stateBadge(d) {
@@ -110,7 +115,20 @@ function renderSum() {
     + `<span class="chip ${fees ? '' : 'zero'}" title="${esc(soon.map(d => d.doc_type + ': ' + fmtNum(d.renewal_fee, 2)).join('\n'))}"><span class="chip-n">${fees ? fmtNum(fees, 0) : '0'}</span><span class="chip-l">AED renewals in the next 90 days</span></span>`;
 }
 
+function renderDivs() {
+  const n = k => allDocs.filter(d => k === 'all' || docDivisionOf(d) === k);
+  const warn = k => n(k).filter(d => d.state === 'expired' || d.state === 'due').length;
+  const btn = (k, label) => `<button type="button" class="doc-div${k === division ? ' active' : ''}" onclick="setDivision('${k}')">
+    <span>${esc(label)}</span><span class="tab-count${warn(k) ? ' warn' : ''}">${warn(k) ? warn(k) + ' due' : n(k).length}</span></button>`;
+  const none = allDocs.filter(d => !docDivisionOf(d)).length;
+  document.getElementById('doc-divs').innerHTML = btn('candelaria', DIVISIONS.candelaria.label) + btn('candela', DIVISIONS.candela.label)
+    + btn('all', 'Both companies') + (none ? `<span class="muted doc-div-note">${none} without a company: see Both</span>` : '');
+}
+function setDivision(k) { division = k; try { localStorage.setItem('docDivision', k); } catch (e) {} render(); }
+
 function render() {
+  docs = allDocs.filter(d => division === 'all' || docDivisionOf(d) === division);
+  renderDivs();
   renderSum();
   const tabs = ['all', 'company', 'staff', 'vehicle'];
   document.getElementById('doc-tabs').innerHTML = tabs.map(t => {
@@ -132,7 +150,7 @@ function render() {
     columns: [
       { key: 'doc', label: 'Document', value: d => d.doc_type,
         render: d => `<a href="#" class="panel-link" onclick="editDoc(${d.id}); return false;">${esc(d.doc_type)}</a>${activeGroup === 'all' ? `<div class="sub">${GROUPS[d.category]}</div>` : ''}` },
-      { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') + (d.company && d.company !== d.holder ? `<div class="sub">${esc(d.company)}</div>` : '') },
+      { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') + (division === 'all' && d.company && d.company !== d.holder ? `<div class="sub">${esc(d.company)}</div>` : '') },
       { key: 'number', label: 'Number', value: d => d.number || '',
         render: d => {
           const t = typeOf(d.doc_type), ex = Object.entries(d.extra || {});
@@ -267,10 +285,8 @@ function openDoc(d, renew) {
     f.remind_days.value = d.remind_days; f.notes.value = d.notes || '';
     f.company.value = d.company || ''; f.issued_by.value = d.issued_by || '';
     f.renewal_fee.value = d.renewal_fee ?? ''; f.repeat_months.value = String(d.repeat_months || 0);
-  } else if (f.category.value === 'company') {
-    f.holder.value = COMPANIES[1];
   }
-  if (!d) f.company.value = COMPANIES[1];
+  if (!d) f.company.value = (DIVISIONS[division] || DIVISIONS.candelaria).company;
   f._extra = d ? Object.assign({}, d.extra || {}) : {};
   if (renew && d.repeat_months) f._extra = Object.assign({}, d.extra || {});
   document.getElementById('doc-extra').innerHTML = '';
@@ -367,7 +383,7 @@ function openFile(id) { withDownloadToken('preview', t => `/documents/${id}/file
 api('/documents/ai').then(r => { aiOn = r.enabled; }).catch(() => {});
 async function load() {
   if (!TYPES.length) TYPES = await api('/documents/types');
-  docs = await api('/documents/');
+  allDocs = await api('/documents/');
   render();
 }
 (async () => {
@@ -375,7 +391,7 @@ async function load() {
     document.querySelector('.content').innerHTML = '<div class="panel"><p>Documents are for admins only.</p></div>';
     return;
   }
-  try { view = localStorage.getItem('docView') || 'person'; } catch (e) {}
+  try { view = localStorage.getItem('docView') || 'person'; division = localStorage.getItem('docDivision') || 'candelaria'; } catch (e) {}
   const g = new URLSearchParams(location.hash.slice(1)).get('group');
   if (GROUPS[g]) activeGroup = g;
   try { await load(); } catch (err) { toast('Could not load documents: ' + err.message, true); }
