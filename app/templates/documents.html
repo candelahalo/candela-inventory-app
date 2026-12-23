@@ -165,7 +165,8 @@ function render() {
         render: d => `<a href="#" class="panel-link" onclick="editDoc(${d.id}); return false;">${esc(d.doc_type)}</a>${activeGroup === 'all' ? `<div class="sub">${GROUPS[d.category]}</div>` : ''}` },
       { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') + (division === 'all' && d.company && d.company !== d.holder ? `<div class="sub">${esc(d.company)}</div>` : '') },
       { key: 'number', label: 'Number', value: d => d.number || '',
-        render: d => d.number ? `<span class="mono">${esc(d.number)}</span>` : '—' },
+        render: d => { const t = typeOf(d.doc_type);
+          return d.number ? `<div class="sub">${esc((t && t.number) || 'Number')}</div><span class="mono">${esc(d.number)}</span>` : '—'; } },
       { key: 'issued', label: 'Issued by', value: d => d.issued_by || '', render: d => esc(d.issued_by || '—') },
       { key: 'expiry', label: 'Expiry / due', value: d => d.expiry_date || '9999',
         render: d => `<span class="nowrap">${fmtDate(d.expiry_date)}</span>${d.repeat_months ? `<div class="sub">due ${REPEAT[d.repeat_months]}</div>` : ''}` },
