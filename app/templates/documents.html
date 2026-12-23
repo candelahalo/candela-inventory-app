@@ -113,12 +113,22 @@ function stateBadge(d) {
     : d.days_left === 0 ? 'Expires today' : `${d.days_left} day${d.days_left === 1 ? '' : 's'} left`;
   return `<span class="badge doc-${d.state}">${txt}</span>`;
 }
+// A repeating due date (VAT return...): "due in", "overdue"
+function dueBadge(d) {
+  if (d.days_left == null) return '<span class="muted">—</span>';
+  const n = Math.abs(d.days_left);
+  const txt = d.days_left < 0 ? `Overdue ${n} day${n === 1 ? '' : 's'}` : d.days_left === 0 ? 'Due today' : `Due in ${n} day${n === 1 ? '' : 's'}`;
+  return `<span class="badge doc-${d.state}">${txt}</span>`;
+}
+const isDue = d => !!d.repeat_months;
 
 function renderSum() {
-  const c = s => docs.filter(d => d.state === s).length;
+  const c = s => docs.filter(d => !isDue(d) && d.state === s).length;
+  const dueSoon = docs.filter(d => isDue(d) && (d.state === 'due' || d.state === 'expired')).length;
   const chips = [
     { n: c('expired'), label: 'expired', cls: 'red' },
     { n: c('due'), label: 'expiring soon', cls: 'amber' },
+    { n: dueSoon, label: 'returns / payments due', cls: 'amber' },
     { n: c('ok') + c('none'), label: 'valid', cls: 'green' },
   ];
   const soon = docs.filter(d => d.days_left != null && d.days_left <= 90 && d.renewal_fee);
@@ -155,32 +165,39 @@ function render() {
   document.getElementById('view-person').classList.toggle('active', view === 'person');
   document.getElementById('view-list').classList.toggle('active', view === 'list');
   if (activeGroup === 'staff' && view === 'person') { renderPeople(); return; }
-  DataTable.render({
-    containerId: 'doc-table',
-    storageKey: 'documents',
-    rows: docs.filter(d => activeGroup === 'all' || d.category === activeGroup),
-    emptyMessage: docs.length ? 'Nothing in this group.' : 'No documents yet. Add the trade licence first.',
-    columns: [
-      { key: 'doc', label: 'Document', value: d => d.doc_type,
-        render: d => `<a href="#" class="panel-link" onclick="editDoc(${d.id}); return false;">${esc(d.doc_type)}</a>${activeGroup === 'all' ? `<div class="sub">${GROUPS[d.category]}</div>` : ''}` },
-      { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') + (division === 'all' && d.company && d.company !== d.holder ? `<div class="sub">${esc(d.company)}</div>` : '') },
-      { key: 'number', label: 'Number', value: d => d.number || '',
-        render: d => { const t = typeOf(d.doc_type);
-          return d.number ? `<div class="sub">${esc((t && t.number) || 'Number')}</div><span class="mono">${esc(d.number)}</span>` : '—'; } },
-      { key: 'issued', label: 'Issued by', value: d => d.issued_by || '', render: d => esc(d.issued_by || '—') },
-      { key: 'expiry', label: 'Expiry / due', value: d => d.expiry_date || '9999',
-        render: d => `<span class="nowrap">${fmtDate(d.expiry_date)}</span>${d.repeat_months ? `<div class="sub">due ${REPEAT[d.repeat_months]}</div>` : ''}` },
-      { key: 'fee', label: 'Renewal fee', numeric: true, value: d => d.renewal_fee || 0, render: d => d.renewal_fee ? fmtNum(d.renewal_fee, 2) : '—' },
-      { key: 'left', label: 'Status', value: d => d.days_left == null ? 99999 : d.days_left, render: stateBadge },
-      ...(docs.some(d => d.filename) ? [{ key: 'file', label: 'Scan', value: d => d.filename || '',
-        render: d => d.filename ? `<a href="#" class="po-file" onclick="openFile(${d.id}); return false;" title="${esc(d.filename)}">📎 Open</a>` : '<span class="muted">—</span>' }] : []),
-    ],
-    actions: d => `
-      ${d.repeat_months && (d.state === 'expired' || d.state === 'due') ? `<button class="btn btn-sm" title="Mark this one done: moves to the next due date" onclick="doneDoc(${d.id})">Done</button>`
-        : d.state === 'expired' || d.state === 'due' ? `<button class="btn btn-sm" onclick="renewDoc(${d.id})">Renew</button>` : ''}
+  const rows = docs.filter(d => activeGroup === 'all' || d.category === activeGroup);
+  const exp = rows.filter(d => !isDue(d)), due = rows.filter(isDue);
+  document.getElementById('doc-table').innerHTML = `<h3 class="doc-sec-h">Expiry &amp; renewals <span class="muted">licences, cards, visas, insurance</span></h3><div id="doc-t-exp"></div>`
+    + (due.length ? `<h3 class="doc-sec-h doc-sec-due">Due dates <span class="muted">returns and payments that repeat (VAT every 3 months, Corporate Tax yearly…)</span></h3><div id="doc-t-due"></div>` : '');
+  const docCol = { key: 'doc', label: 'Document', value: d => d.doc_type,
+    render: d => `<a href="#" class="panel-link" onclick="previewDoc(${d.id}); return false;">${esc(d.doc_type)}</a>${activeGroup === 'all' ? `<div class="sub">${GROUPS[d.category]}</div>` : ''}` };
+  const forCol = { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') + (division === 'all' && d.company && d.company !== d.holder ? `<div class="sub">${esc(d.company)}</div>` : '') };
+  const numCol = { key: 'number', label: 'Number', value: d => d.number || '',
+    render: d => { const t = typeOf(d.doc_type);
+      return d.number ? `<div class="sub">${esc((t && t.number) || 'Number')}</div><span class="mono">${esc(d.number)}</span>` : '—'; } };
+  const issCol = { key: 'issued', label: 'Issued by', value: d => d.issued_by || '', render: d => esc(d.issued_by || '—') };
+  const scanCol = docs.some(d => d.filename) ? [{ key: 'file', label: 'Scan', value: d => d.filename || '',
+    render: d => d.filename ? `<a href="#" class="po-file" onclick="openFile(${d.id}); return false;" title="${esc(d.filename)}">📎 Open</a>` : '<span class="muted">—</span>' }] : [];
+  const tail = d => `
       <button class="btn btn-ghost btn-sm" onclick="previewDoc(${d.id})">Preview</button>
       <button class="btn btn-ghost btn-sm" onclick="editDoc(${d.id})">Edit</button>
-      <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteDoc(${d.id})">Delete</button>`,
+      <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteDoc(${d.id})">Delete</button>`;
+  DataTable.render({
+    containerId: 'doc-t-exp', storageKey: 'documents', rows: exp,
+    emptyMessage: docs.length ? 'Nothing in this group.' : 'No documents yet. Add the trade licence first.',
+    columns: [docCol, forCol, numCol, issCol,
+      { key: 'expiry', label: 'Expiry', value: d => d.expiry_date || '9999', render: d => `<span class="nowrap">${d.expiry_date ? fmtDate(d.expiry_date) : '—'}</span>` },
+      { key: 'fee', label: 'Renewal fee', numeric: true, value: d => d.renewal_fee || 0, render: d => d.renewal_fee ? fmtNum(d.renewal_fee, 2) : '—' },
+      { key: 'left', label: 'Status', value: d => d.days_left == null ? 99999 : d.days_left, render: stateBadge }, ...scanCol],
+    actions: d => `${d.state === 'expired' || d.state === 'due' ? `<button class="btn btn-sm" onclick="renewDoc(${d.id})">Renew</button>` : ''}${tail(d)}`,
+  });
+  if (due.length) DataTable.render({
+    containerId: 'doc-t-due', storageKey: 'documents-due', rows: due,
+    columns: [docCol, forCol, numCol, issCol,
+      { key: 'next', label: 'Next due', value: d => d.expiry_date || '9999', render: d => `<span class="nowrap">${fmtDate(d.expiry_date)}</span>` },
+      { key: 'rep', label: 'Repeats', value: d => d.repeat_months, render: d => esc(REPEAT[d.repeat_months] || '') },
+      { key: 'left', label: 'Status', value: d => d.days_left == null ? 99999 : d.days_left, render: dueBadge }],
+    actions: d => `${d.state === 'expired' || d.state === 'due' ? `<button class="btn btn-sm" title="Mark this one done: moves to the next due date" onclick="doneDoc(${d.id})">Done</button>` : ''}${tail(d)}`,
   });
 }
 // Staff, one row per person: each staff document type a column (Passport, Visa, Emirates ID...)
