@@ -57,7 +57,7 @@ function render() {
     return head + `<tr data-i="${i}">
       <td class="qc-leg">${locked ? esc(r.type_code) : `<input class="qc-in qc-legin" data-f="type_code" value="${esc(r.type_code)}" placeholder="—">`}</td>
       <td class="qc-item">${!r.id && !r.product_id ? pickerHtml(r, i)
-        : r.product_id ? `<a class="panel-link" href="/products/view/${r.product_id}">${esc(r.name)}</a>` : esc(r.name)}${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${!r.id ? '<div class="sub qc-new">new line</div>' : ''}</td>
+        : r.product_id ? `<a class="panel-link" href="/products/view/${r.product_id}">${esc(r.name)}</a>` : esc(r.name)}${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${!r.id ? `<div class="sub qc-new">new line${r._from ? ' · ' + esc(r._from) : ''}</div>` : ''}</td>
       <td class="num">${locked ? r.qty : `<input class="qc-in num qc-qty" data-f="qty" type="number" min="1" step="1" value="${r.qty}">`}<div class="sub">${esc(r.unit)}</div></td>
       <td><input class="qc-in qc-sup" data-f="supplier" value="${esc(r.supplier)}" placeholder="Supplier"></td>
       <td><input class="qc-in num" data-f="supplier_price" type="number" step="0.01" min="0" value="${r.supplier_price ?? ''}"></td>
@@ -144,7 +144,7 @@ body.addEventListener('input', e => {
   }
   if (f === 'pick') {
     const p = (PRODUCTS || []).find(x => prodLabel(x) === e.target.value);
-    if (p) { useProduct(r, p); render(); markDirty(); return; }
+    if (p) { useProduct(r, p).then(() => { render(); markDirty(); }); return; }
     r.name = e.target.value; markDirty(); return;
   }
   if (f === 'type_code') { r.type_code = e.target.value; markDirty(); return; }
@@ -177,12 +177,25 @@ function pickerHtml(r, i) {
   return `<select class="qc-in qc-cat" data-f="cat">${opts}</select>${second}`;
 }
 
-function useProduct(r, p) {
+// Fill a new line from the product: its supplier price, cost and selling price. A product with
+// no cost / price saved takes them from the last quotation it was on.
+async function useProduct(r, p) {
   const cur = (p.cost_currency || 'AED').toUpperCase();
+  const hasCost = (p.cost_amount || p.cost_price) > 0;
   Object.assign(r, { product_id: p.id, name: p.name, sku: p.sku, unit: p.unit || 'pcs', supplier: p.supplier || '',
-    supplier_price: p.cost_amount ?? p.cost_price ?? null, supplier_currency: cur,
-    fx_rate: cur === 'AED' ? 1 : (D.rates[cur] ?? null), ship_pct: p.landed_pct ?? D.defaults.ship_pct,
-    unit_cost: p.cost_price || 0, unit_price: p.selling_price || 0 });
+    supplier_price: hasCost ? (p.cost_amount ?? p.cost_price) : null, supplier_currency: hasCost ? cur : null,
+    fx_rate: !hasCost ? null : cur === 'AED' ? 1 : (D.rates[cur] ?? null), ship_pct: hasCost ? (p.landed_pct ?? 0) : D.defaults.ship_pct,
+    unit_cost: p.cost_price || 0, unit_price: p.selling_price || 0, _from: '' });
+  if (hasCost && p.selling_price) return;
+  try {
+    const last = await api('/quote-costing/last/' + p.id);
+    if (!last) { r._from = 'No cost or price saved for this product'; return; }
+    if (!hasCost) Object.assign(r, { supplier: last.supplier || r.supplier, supplier_price: last.supplier_price, supplier_currency: last.supplier_currency,
+      fx_rate: last.supplier_currency === 'AED' ? 1 : (last.fx_rate ?? D.rates[last.supplier_currency] ?? null),
+      ship_pct: last.ship_pct ?? r.ship_pct, unit_cost: last.unit_cost });
+    if (!p.selling_price) r.unit_price = last.unit_price;
+    r._from = 'From ' + last.quote;
+  } catch (e) { /* leave it for typing */ }
 }
 function addLine() {
   D.lines.push({ id: null, product_id: null, name: '', sku: '', type_code: '', section: '', qty: 1, unit: 'pcs', supplier: '',

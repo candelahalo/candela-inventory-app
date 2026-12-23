@@ -89,6 +89,21 @@ def _out(db, q):
     }
 
 
+@router.get("/last/{product_id}")
+def last_used(product_id: int, db: Session = Depends(get_db), user: models.User = Depends(auth.require_admin)):
+    """The latest quotation line of this product that has a cost or a price: used on a new
+    costing-sheet line when the product itself has no cost / price saved."""
+    it = (db.query(models.QuotationItem).join(models.Quotation)
+          .filter(models.QuotationItem.product_id == product_id)
+          .filter((models.QuotationItem.unit_cost > 0) | (models.QuotationItem.unit_price > 0))
+          .order_by(models.Quotation.created_at.desc(), models.QuotationItem.id.desc()).first())
+    if not it:
+        return None
+    return {"quote": it.quotation.quote_number, "supplier": it.supplier, "supplier_price": it.supplier_price,
+            "supplier_currency": it.supplier_currency, "fx_rate": it.fx_rate, "ship_pct": it.ship_pct,
+            "unit_cost": it.unit_cost or 0.0, "unit_price": it.unit_price or 0.0}
+
+
 @router.get("/{qid}")
 def get_sheet(qid: int, db: Session = Depends(get_db), user: models.User = Depends(auth.require_admin)):
     return _out(db, _quote(db, qid))
