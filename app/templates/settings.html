@@ -81,6 +81,15 @@
   </form>
 </div>
 
+<div class="panel" id="co-card" style="display:none;">
+  <h2>Company details for quotations</h2>
+  <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px; max-width:760px;">
+    Printed at the foot of every page of a quotation in the <strong>Detailed</strong> layout. Each company has its own. Admin only.
+  </p>
+  <form id="co-form"><div class="co-grid" id="co-grid"></div>
+    <div class="form-actions"><button class="btn" type="submit">Save company details</button></div></form>
+</div>
+
 <div class="panel" id="ai-card" style="display:none;">
   <h2>AI document reading</h2>
   <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px; max-width:760px;">
@@ -386,6 +395,27 @@ document.getElementById('terms-form').addEventListener('submit', async e => {
   } catch (err) { toast(err.message, true); }
 });
 
+const CO_FIELDS = [['address', 'Address', 'textarea'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['trn', 'TRN (VAT no.)'],
+  ['bank_name', 'Bank name'], ['account_name', 'Account name'], ['iban', 'IBAN'], ['swift', 'SWIFT / BIC']];
+async function loadCo() {
+  try {
+    const list = await api('/quotations/company-details');
+    document.getElementById('co-grid').innerHTML = list.map(c => `<fieldset class="co-col" data-k="${c.key}"><legend>${escHtml(c.name)}</legend>
+      ${CO_FIELDS.map(([f, l, t]) => `<div class="field"><label>${l}</label>${t === 'textarea'
+        ? `<textarea data-f="${f}" rows="2">${escHtml(c[f] || '')}</textarea>` : `<input data-f="${f}" value="${escHtml(c[f] || '')}">`}</div>`).join('')}
+    </fieldset>`).join('');
+  } catch (e) {}
+}
+document.getElementById('co-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = {};
+  document.querySelectorAll('#co-grid .co-col').forEach(fs => {
+    body[fs.dataset.k] = {}; fs.querySelectorAll('[data-f]').forEach(i => { body[fs.dataset.k][i.dataset.f] = i.value; });
+  });
+  try { await api('/quotations/company-details', { method: 'PUT', body: JSON.stringify(body) }); toast('Company details saved'); }
+  catch (err) { toast(err.message, true); }
+});
+
 function showAi(r) {
   document.getElementById('ai-state').textContent = r.enabled ? `· on (${r.key})` : '· off';
   document.getElementById('ai-remove').style.display = r.enabled ? '' : 'none';
@@ -411,6 +441,8 @@ document.getElementById('ai-remove').addEventListener('click', async () => {
     document.getElementById('users-card').style.display = '';
     document.getElementById('import-card').style.display = '';
     document.getElementById('ai-card').style.display = '';
+    document.getElementById('co-card').style.display = '';
+    loadCo();
     loadAi();
     await loadUsers();
   }

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>{{ q.quote_number }}{% if q.subject %} - {{ q.subject }}{% endif %}</title>
+{# Detailed layout: a letter page, then the items grouped by legend with code + photo,
+   and the company's address, contact and bank details at the foot of every page. #}
+<style>
+@font-face { font-family: 'Inter'; font-weight: 400; src: url('app/static/fonts/Inter-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-weight: 500; src: url('app/static/fonts/Inter-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-weight: 600; src: url('app/static/fonts/Inter-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-weight: 700; src: url('app/static/fonts/Inter-Bold.ttf') format('truetype'); }
+
+@page {
+  size: A4;
+  margin: 34mm 15mm 36mm 15mm;
+  @top-center { content: element(pagehead); width: 100%; }
+  @bottom-center { content: element(pagefoot); width: 100%; }
+}
+@page :first {
+  margin-top: 18mm;
+  @top-center { content: none; }
+}
+
+* { box-sizing: border-box; }
+body { font-family: 'Inter', Arial, sans-serif; font-size: 9.6px; color: #1d1d1b; line-height: 1.45; }
+.mono { font-variant-numeric: tabular-nums; }
+
+/* running header (pages 2+) and footer (all pages) */
+.pagehead { position: running(pagehead); display: flex; justify-content: space-between; align-items: flex-start; padding-top: 12mm; }
+.pagehead .qt { font-size: 15px; font-weight: 700; line-height: 1.1; }
+.pagehead .qt small { display: block; font-size: 8px; font-weight: 700; letter-spacing: .04em; margin-top: 2px; }
+.pagehead img { height: 13mm; width: auto; }
+.pagefoot { position: running(pagefoot); border-top: 0.6pt solid #1d1d1b; padding-top: 6px; display: flex; gap: 6mm; font-size: 7.4px; line-height: 1.55; color: #333; }
+.pagefoot .col { flex: 1; }
+.pagefoot .col.web { flex: 1.1; text-align: right; }
+.pagefoot .web-url { font-size: 11px; letter-spacing: .06em; color: #1d1d1b; }
+.pagefoot .pg { margin-top: 10px; }
+.pagefoot .pg::after { content: counter(page) " / " counter(pages); }
+.pagefoot .k { color: #777; }
+
+/* letter page */
+.lt-top { display: flex; justify-content: flex-end; margin-bottom: 14mm; }
+.lt-top img { height: 16mm; width: auto; }
+.lt-grid { display: flex; gap: 10mm; }
+.lt-to { flex: 1.15; }
+.lt-sender { font-size: 6.8px; text-decoration: underline; color: #444; margin-bottom: 6px; text-transform: uppercase; }
+.lt-addr { font-size: 10px; line-height: 1.5; text-transform: uppercase; }
+.lt-info { flex: 1; font-size: 8.6px; }
+.lt-info h4 { font-size: 8.6px; margin: 0 0 3px; font-weight: 700; }
+.lt-info table { border-collapse: collapse; margin-bottom: 12px; }
+.lt-info td { padding: 0 10px 1px 0; vertical-align: top; }
+.lt-info td.k { color: #555; width: 30mm; }
+.lt-title { display: flex; justify-content: space-between; align-items: flex-end; margin: 16mm 0 6mm; }
+.lt-title h1 { font-size: 19px; font-weight: 700; margin: 0; line-height: 1.05; }
+.lt-title h1 small { display: block; font-size: 8px; letter-spacing: .04em; margin-top: 3px; }
+.lt-title .place { font-size: 10px; }
+.lt-subject { font-size: 10.4px; margin-bottom: 8mm; }
+.lt-body p { margin: 0 0 9px; font-size: 10px; line-height: 1.5; }
+.lt-terms { border-collapse: collapse; margin: 4px 0 12px; font-size: 10px; }
+.lt-terms td { padding: 1px 14px 1px 0; vertical-align: top; }
+.lt-terms td.k { color: #555; white-space: nowrap; }
+.lt-sign { margin-top: 10mm; font-size: 10px; }
+.lt-sign .nm { margin-top: 14mm; font-weight: 600; }
+.page-break { page-break-after: always; }
+
+/* item table */
+table.it { width: 100%; border-collapse: separate; border-spacing: 0 3px; table-layout: fixed; }
+table.it thead th { background: #1d1d1b; color: #fff; font-weight: 700; font-size: 8.6px; text-align: left; padding: 3px 5px; border-right: 2px solid #fff; }
+table.it thead th:last-child { border-right: 0; }
+table.it th.num, table.it td.num { text-align: right; }
+table.it col.c-pos { width: 9mm; } table.it col.c-qty { width: 15mm; } table.it col.c-prod { width: 37mm; }
+table.it col.c-unit { width: 22mm; } table.it col.c-tot { width: 25mm; }
+table.it tbody tr.row td { background: #e8e8e8; padding: 6px 5px 8px; vertical-align: top; border-right: 2px solid #fff; }
+table.it tbody tr.row td:last-child { border-right: 0; }
+table.it tbody tr.row { break-inside: avoid; page-break-inside: avoid; }
+tr.grp td { padding: 8px 0 1px; font-size: 11px; font-weight: 500; }
+tr.sec td { padding: 12px 0 2px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; border-bottom: 1px solid #1d1d1b; }
+.code { font-size: 9px; }
+.code-sub { font-size: 6.8px; color: #555; line-height: 1.35; margin-top: 2px; }
+.ph { display: block; margin: 6px auto 0; max-width: 30mm; max-height: 26mm; width: auto; height: auto; }
+.nm { font-weight: 500; }
+.nm a { color: inherit; text-decoration: none; }
+.ds { white-space: pre-line; margin-top: 6px; color: #2b2b2b; }
+.disc { font-size: 7.6px; color: #666; }
+
+/* totals */
+.tot { margin-top: 8mm; display: flex; justify-content: flex-end; break-inside: avoid; }
+.tot table { border-collapse: collapse; min-width: 78mm; font-size: 10px; }
+.tot td { padding: 3px 0; }
+.tot td.v { text-align: right; padding-left: 16mm; }
+.tot tr.gr td { border-top: 1.2pt solid #1d1d1b; font-weight: 700; font-size: 11.5px; padding-top: 6px; }
+.after { margin-top: 8mm; font-size: 9.6px; break-inside: avoid; }
+.after table { border-collapse: collapse; }
+.after td { padding: 1px 16px 1px 0; vertical-align: top; }
+.after td.k { color: #555; white-space: nowrap; }
+
+/* terms & conditions (shared) */
+.tc-wrap { margin-top: 12mm; break-inside: avoid; }
+.tc-wrap h2 { font-size: 13px; margin: 0 0 8px; }
+.tc-columns { columns: 2; column-gap: 9mm; font-size: 8.6px; }
+.tc-section { break-inside: avoid; margin-bottom: 8px; }
+.tc-section h3 { font-size: 9.4px; margin: 0 0 3px; }
+.tc-section ul { margin: 0; padding-left: 12px; }
+.tc-section li { margin-bottom: 2px; }
+</style>
+</head>
+<body>
+{% set cust = q.customer.company or q.customer.name %}
+{% set dt = q.created_at %}
+
+<div class="pagehead">
+  <div class="qt">Quotation {{ q.quote_number }}<small>{{ q.subject or (q.project.name if q.project else '') }}</small></div>
+  <img src="{{ ent.logo }}">
+</div>
+
+<div class="pagefoot">
+  <div class="col">
+    {{ ent.name }}<br>
+    {% if ent.address %}{{ ent.address|replace('\n', '<br>')|safe }}<br>{% endif %}
+    {% if ent.trn %}TRN: {{ ent.trn }}{% endif %}
+  </div>
+  <div class="col">
+    {% if ent.phone %}T: {{ ent.phone }}<br>{% endif %}
+    {% if ent.email %}E: {{ ent.email }}<br>{% endif %}
+  </div>
+  <div class="col">
+    {% if ent.iban or ent.bank_name %}
+    <span class="k">bank details</span><br>
+    {% if ent.bank_name %}{{ ent.bank_name }}<br>{% endif %}
+    {% if ent.account_name %}{{ ent.account_name }}<br>{% endif %}
+    {% if ent.iban %}IBAN: {{ ent.iban }}<br>{% endif %}
+    {% if ent.swift %}SWIFT: {{ ent.swift }}{% endif %}
+    {% endif %}
+  </div>
+  <div class="col web">
+    {% if ent.website %}<div class="web-url">{{ ent.website|upper }}</div>{% endif %}
+    <div class="pg"></div>
+  </div>
+</div>
+
+<!-- ===== LETTER ===== -->
+<div class="lt-top"><img src="{{ ent.logo }}"></div>
+<div class="lt-grid">
+  <div class="lt-to">
+    <div class="lt-sender">{{ ent.name }}{% if ent.address %} | {{ ent.address.split('\n')[0] }}{% endif %}</div>
+    <div class="lt-addr">
+      {{ cust }}<br>
+      {% if q.customer.address %}{{ q.customer.address|replace('\n', '<br>')|safe }}{% endif %}
+    </div>
+  </div>
+  <div class="lt-info">
+    <h4>Your contact</h4>
+    <table>
+      <tr><td class="k">Prepared by</td><td>{{ q.prepared_by_name or '' }}{% if q.prepared_by_title %}<br>{{ q.prepared_by_title }}{% endif %}</td></tr>
+      {% if ent.phone %}<tr><td class="k">Phone</td><td>{{ ent.phone }}</td></tr>{% endif %}
+      {% if ent.email %}<tr><td class="k">Email</td><td>{{ ent.email }}</td></tr>{% endif %}
+    </table>
+    <h4>Customer information</h4>
+    <table>
+      {% if q.attention_to and q.attention_to != cust %}<tr><td class="k">Attention</td><td>{{ q.attention_to }}</td></tr>{% endif %}
+      {% if q.project %}<tr><td class="k">Project</td><td>{{ q.project.name }}</td></tr>
+      <tr><td class="k">Project no.</td><td>{{ q.project.project_number }}</td></tr>{% endif %}
+      {% if q.consultant %}<tr><td class="k">Consultant</td><td>{{ q.consultant }}</td></tr>{% endif %}
+      {% if q.main_contractor %}<tr><td class="k">Main contractor</td><td>{{ q.main_contractor }}</td></tr>{% endif %}
+    </table>
+  </div>
+</div>
+
+<div class="lt-title">
+  <h1>Quotation {{ q.quote_number }}</h1>
+  <div class="place">Dubai, {{ dt.strftime('%d.%m.%Y') }}</div>
+</div>
+<div class="lt-subject">{{ q.subject or (q.project.name if q.project else '') }}</div>
+
+<div class="lt-body">
+  <p>Dear {{ q.attention_to or 'Sir/Madam' }},</p>
+  <p>Thank you for your enquiry and your interest in our products and services. We are pleased to submit our offer below, based on your requirements and the information you provided.</p>
+  <p>The prices listed are in {{ q.currency }}, excluding VAT, and apply when all offered positions are ordered. Any change in quantities or items may change the prices and terms accordingly.</p>
+  <table class="lt-terms">
+    {% if q.scope %}<tr><td class="k">Scope</td><td>{{ q.scope }}</td></tr>{% endif %}
+    {% if q.delivery_time %}<tr><td class="k">Delivery</td><td>{{ q.delivery_time }}</td></tr>{% endif %}
+    <tr><td class="k">Validity</td><td>{{ ('until ' + q.valid_until.strftime('%d.%m.%Y')) if q.valid_until else '30 days from the date of issue' }}</td></tr>
+    {% if q.payment_terms %}<tr><td class="k">Payment</td><td>{{ q.payment_terms }}</td></tr>{% endif %}
+  </table>
+  <p>We hope our offer meets your requirements and look forward to working with you.</p>
+</div>
+<div class="lt-sign">
+  Kind regards,
+  <div class="nm">{{ q.prepared_by_name or ent.name }}</div>
+  {% if q.prepared_by_title %}<div>{{ q.prepared_by_title }}</div>{% endif %}
+  <div>{{ ent.name }}</div>
+</div>
+
+<div class="page-break"></div>
+
+<!-- ===== ITEMS ===== -->
+<table class="it">
+  <colgroup><col class="c-pos"><col class="c-qty"><col class="c-prod"><col class="c-desc"><col class="c-unit"><col class="c-tot"></colgroup>
+  <thead><tr><th>Item</th><th>Quantity</th><th>Product</th><th>Product description</th><th class="num">Unit price</th><th class="num">Total price</th></tr></thead>
+  <tbody>
+  {% set ns = namespace(sec=None, n=0) %}
+  {% for legend, section, rows in groups %}
+    {% if section and section != ns.sec %}<tr class="sec"><td colspan="6">{{ section }}</td></tr>{% endif %}
+    {% set ns.sec = section %}{% set ns.n = ns.n + 1 %}
+    <tr class="grp"><td colspan="6">{{ legend or ('Item %02d'|format(ns.n)) }}</td></tr>
+    {% for pos, item in rows %}
+    {% set p = item.product %}
+    {% set img = item.image_path or (p.image_path if p else None) %}
+    {% set unit = item.unit or (p.unit if p else 'pcs') %}
+    <tr class="row">
+      <td>{{ pos }}</td>
+      <td class="num mono">{{ "%g"|format(item.quantity) }} {{ unit }}</td>
+      <td>
+        <div class="code">{{ p.sku if p else '' }}</div>
+        {% if p and p.brand %}<div class="code-sub">Brand: {{ p.brand }}</div>{% endif %}
+        {% if img %}<img class="ph" src="app{{ img }}">{% endif %}
+      </td>
+      <td>
+        {% set ds_link = datasheet_links.get(item.product_id) if datasheet_links else None %}
+        <div class="nm">{% if ds_link %}<a href="{{ ds_link }}">{{ p.name if p else '' }}</a>{% else %}{{ p.name if p else '' }}{% endif %}</div>
+        {% if item.print_description %}<div class="ds">{{ item.print_description }}</div>{% endif %}
+        {% if item.runs %}<div class="ds">Runs: {{ item.runs_text }}</div>{% endif %}
+      </td>
+      <td class="num mono">{{ q.currency }} {{ "{:,.2f}".format(item.unit_price) }}{% if item.discount_pct %}<div class="disc">−{{ "%.1f"|format(item.discount_pct) }}% disc.</div>{% endif %}</td>
+      <td class="num mono">{{ q.currency }} {{ "{:,.2f}".format(item.line_total) }}</td>
+    </tr>
+    {% endfor %}
+  {% endfor %}
+  </tbody>
+</table>
+
+{% set delivery = (q.freight_charges or 0) + q.transportation_amount %}
+<div class="tot"><table>
+  <tr><td>Total items</td><td class="v mono">{{ q.currency }} {{ "{:,.2f}".format(q.gross_total) }}</td></tr>
+  {% if delivery %}<tr><td>{{ 'Air Freight & Customs' if (q.freight_charges or 0) and not q.transportation_amount else 'Delivery' }}</td><td class="v mono">{{ q.currency }} {{ "{:,.2f}".format(delivery) }}</td></tr>
+  {% elif q.transportation_is_text %}<tr><td>Delivery</td><td class="v">{{ q.transportation_charges }}</td></tr>{% endif %}
+  <tr><td>Total net excl. VAT</td><td class="v mono">{{ q.currency }} {{ "{:,.2f}".format(q.grand_total) }}</td></tr>
+  <tr><td>VAT {{ "%g"|format(q.vat_percent) }}%</td><td class="v mono">{{ q.currency }} {{ "{:,.2f}".format(q.vat_amount) }}</td></tr>
+  <tr class="gr"><td>Total incl. VAT</td><td class="v mono">{{ q.currency }} {{ "{:,.2f}".format(q.total_with_vat) }}</td></tr>
+</table></div>
+
+<div class="after"><table>
+  {% if q.delivery_time %}<tr><td class="k">Delivery time</td><td>{{ q.delivery_time }}</td></tr>{% endif %}
+  {% if q.payment_terms %}<tr><td class="k">Terms of payment</td><td>{{ q.payment_terms }}</td></tr>{% endif %}
+  <tr><td class="k">Validity</td><td>{{ ('until ' + q.valid_until.strftime('%d.%m.%Y')) if q.valid_until else '30 days from the date of issue' }}</td></tr>
+</table></div>
+
+<div class="tc-wrap">
+<h2>Terms &amp; Conditions</h2>
+{% include "_quote_tc.html" %}
+</div>
+</body>
+</html>

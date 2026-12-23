@@ -204,6 +204,7 @@ class QuotationCreate(BaseModel):
     prepared_by_name: Optional[str] = "Johns James"
     prepared_by_title: Optional[str] = "Division Head - Projects"
     section_subtotals: bool = False
+    pdf_layout: Optional[str] = None
     consultant: Optional[str] = None
     main_contractor: Optional[str] = None
     section_notes: Optional[dict] = None
@@ -247,6 +248,7 @@ class QuotationOut(BaseModel):
     prepared_by_name: Optional[str]
     prepared_by_title: Optional[str]
     section_subtotals: Optional[bool] = False
+    pdf_layout: Optional[str] = None
     consultant: Optional[str] = None
     main_contractor: Optional[str] = None
     section_notes: Optional[dict] = None

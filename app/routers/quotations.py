@@ -270,6 +270,29 @@ def put_proposal_terms(payload: schemas.ProposalTerms, db: Session = Depends(get
     return proposal_terms.get(db)
 
 
+@router.get("/company-details")
+def get_company_details(db: Session = Depends(get_db), current: models.User = Depends(auth.get_current_user)):
+    """Address, contact, TRN and bank details of each company, for the detailed quotation footer."""
+    from app.entity import ENTITIES, all_details
+    d = all_details(db)
+    return [{"key": k, "name": e["name"], **d[k]} for k, e in ENTITIES.items()]
+
+
+@router.put("/company-details")
+def put_company_details(payload: dict, db: Session = Depends(get_db), current: models.User = Depends(auth.get_current_user)):
+    if current.role != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin can change company details.")
+    import json
+    from app.entity import DETAIL_FIELDS, ENTITIES
+    data = {k: {f: str((payload.get(k) or {}).get(f) or "").strip()[:400] for f in DETAIL_FIELDS} for k in ENTITIES}
+    row = db.get(models.AppSetting, "entity_details") or models.AppSetting(key="entity_details")
+    row.value = json.dumps(data)
+    db.add(row)
+    log_activity(db, current.username, "settings", None, "Company details", "updated")
+    db.commit()
+    return get_company_details(db, current)
+
+
 @router.get("/{quotation_id}/proposal-settings")
 def get_proposal_settings(quotation_id: int, db: Session = Depends(get_db),
                           current: models.User = Depends(auth.get_current_user)):
@@ -631,7 +654,7 @@ def revise_quotation(quotation_id: int, db: Session = Depends(get_db), current: 
 
     copy_fields = ["customer_id", "project_id", "division", "category", "notes", "attention_to", "subject", "currency", "scope",
                    "delivery_time", "payment_terms", "freight_charges", "transportation_charges",
-                   "vat_percent", "prepared_by_name", "prepared_by_title", "section_subtotals",
+                   "vat_percent", "prepared_by_name", "prepared_by_title", "section_subtotals", "pdf_layout",
                    "consultant", "main_contractor", "section_notes", "inclusions", "exclusions", "milestones",
                    "proposal_prices", "room_matrix", "proposal_photos", "proposal_photo_size",
                    "proposal_cover", "proposal_remarks", "proposal_datasheets", "proposal_pages",
@@ -701,14 +724,29 @@ def _datasheet_links(quotation, db: Session):
     return links
 
 
+def _legend_groups(quotation):
+    """Lines grouped under their legend (D1, D2...): a line with no legend (a driver, a frame)
+    joins the group above it. Each group: (legend, section, [(position, item)])."""
+    groups, pos = [], 0
+    for it in quotation.items:
+        pos += 10
+        code = (it.type_code or "").strip()
+        if not groups or (code and code != groups[-1][0]) or (it.section or "") != groups[-1][1]:
+            groups.append([code, it.section or "", []])
+        groups[-1][2].append((pos, it))
+    return groups
+
+
 def _quotation_pdf_bytes(quotation, db: Session, items_only: bool = False):
     # The product name in the document links straight to its datasheet
     datasheet_links = _datasheet_links(quotation, db)
 
-    from app.entity import for_quotation
-    html_str = templates.get_template("quotation_pdf.html").render(
+    from app.entity import details, for_quotation
+    ent = for_quotation(quotation)
+    detailed = quotation.pdf_layout == "detailed" and not items_only
+    html_str = templates.get_template("quotation_pdf_detailed.html" if detailed else "quotation_pdf.html").render(
         {"q": quotation, "request": None, "datasheet_links": datasheet_links, "items_only": items_only,
-         "ent": for_quotation(quotation)}
+         "ent": {**ent, **details(db, ent["key"])}, "groups": _legend_groups(quotation) if detailed else None}
     )
     return HTML(string=html_str, base_url=".").write_pdf()
 

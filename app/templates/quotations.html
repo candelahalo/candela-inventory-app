@@ -80,6 +80,9 @@
       <div class="field"><label>Transportation (number or text)</label><input name="transportation_charges" value="500" placeholder="500 or Included"></div>
       <div class="field"><label>VAT %</label><input name="vat_percent" type="number" step="0.1" value="5"></div>
       <div class="field"><label>Sections</label><label class="chk"><input type="checkbox" id="q-sec-sub"> Show a subtotal after each section</label></div>
+      <div class="field"><label>PDF layout</label><select id="q-layout">
+        <option value="">Classic</option>
+        <option value="detailed">Detailed: letter page, items grouped by legend, footer with bank details</option></select></div>
       <div class="field"><label>Prepared by (name)</label><input name="prepared_by_name" value="Johns James"></div>
       <div class="field"><label>Prepared by (title)</label><input name="prepared_by_title" value="Division Head - Projects"></div>
       <div class="field span2"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
@@ -978,6 +981,7 @@ async function editQuotation(id) {
   insertAfter = null; showInsertPoint();
   loadLines(q.items, q.section_notes);
   document.getElementById('q-sec-sub').checked = !!q.section_subtotals;
+  document.getElementById('q-layout').value = q.pdf_layout || '';
   mxReset(q.room_matrix);
   refreshQuoteCats();
   showAddPanel('Quotation ' + q.quote_number);
@@ -1388,6 +1392,7 @@ function collectQuotationPayload() {
   payload.items = items;
   payload.quote_date = form.quote_date.value ? form.quote_date.value + 'T12:00:00' : null;
   payload.section_subtotals = document.getElementById('q-sec-sub').checked;
+  payload.pdf_layout = document.getElementById('q-layout').value || null;
   const notes = {};
   document.querySelectorAll('#line-items > .section-block').forEach(b => {
     const n = b.querySelector('.sec-name').value.trim().toUpperCase();
