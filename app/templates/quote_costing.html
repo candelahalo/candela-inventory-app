@@ -46,6 +46,7 @@ function render() {
     + `Supplier price × rate + shipping = landed cost. AED, without VAT. Admin only.`;
   document.getElementById('qc-actions').innerHTML = `
     ${D.project ? `<a class="btn btn-ghost" href="/costing?project=${D.project.id}">← Project costing</a>` : ''}
+    <button class="btn btn-ghost" onclick="previewQuote()" title="Open the client's quotation PDF (unsaved changes are saved first)">Preview quote</button>
     <button class="btn btn-ghost" onclick="withDownloadToken('download', t => '/quote-costing/${QID}/xlsx?token=' + t)">Export Excel</button>
     <button class="btn" id="qc-save" onclick="save()">Save</button>`;
   const cur = c => ['', 'AED', 'USD', 'EUR'].map(x => `<option value="${x}"${x === (c || '') ? ' selected' : ''}>${x || '—'}</option>`).join('');
@@ -251,7 +252,20 @@ async function save() {
     const res = await api('/quote-costing/' + QID, { method: 'PUT', body: JSON.stringify({ lines }) });
     D = res; dirty = false; render();
     toast(`Saved · ${res.cost_changed} cost${res.cost_changed === 1 ? '' : 's'}, ${res.price_changed} price${res.price_changed === 1 ? '' : 's'} updated on ${res.quotation.number}`);
-  } catch (err) { toast(err.message, true); btn.disabled = false; }
+    return true;
+  } catch (err) { toast(err.message, true); btn.disabled = false; return false; }
+}
+
+// The client's quotation PDF, as it stands after saving this sheet
+async function previewQuote() {
+  const tab = window.open('', '_blank');  // opened now, so the browser doesn't block it
+  if (tab) tab.document.body.innerHTML = '<p style="font:14px sans-serif;padding:32px;color:#7A7364">Preparing preview…</p>';
+  if (dirty && !(await save())) { if (tab) tab.close(); return; }
+  try {
+    const r = await api('/auth/download-token', { method: 'POST' });
+    const url = `/quotations/${QID}/pdf?token=${encodeURIComponent(r.token)}&preview=1`;
+    if (tab) tab.location.replace(url); else window.open(url, '_blank');
+  } catch (err) { if (tab) tab.close(); toast(err.message, true); }
 }
 
 window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
