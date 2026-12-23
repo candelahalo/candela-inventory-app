@@ -743,8 +743,9 @@ def _quotation_pdf_bytes(quotation, db: Session, items_only: bool = False):
 
     from app.entity import details, for_quotation
     ent = for_quotation(quotation)
-    detailed = quotation.pdf_layout == "detailed" and not items_only
-    html_str = templates.get_template("quotation_pdf_detailed.html" if detailed else "quotation_pdf.html").render(
+    layout = quotation.pdf_layout if quotation.pdf_layout in ("detailed", "mixed") and not items_only else None
+    detailed = bool(layout)
+    html_str = templates.get_template(f"quotation_pdf_{layout}.html" if layout else "quotation_pdf.html").render(
         {"q": quotation, "request": None, "datasheet_links": datasheet_links, "items_only": items_only,
          "ent": {**ent, **details(db, ent["key"])}, "groups": _legend_groups(quotation) if detailed else None}
     )
