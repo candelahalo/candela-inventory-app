@@ -1180,6 +1180,7 @@ async function loadQuotations() {
     actions: q => `
       <button class="btn btn-ghost btn-sm" onclick="editQuotation(${q.id})">${q.status === 'accepted' ? 'Open' : 'Edit'}</button>
       <button class="btn btn-ghost btn-sm" title="Open the quotation PDF in a new tab (download or print it from there)" onclick="downloadDoc(${q.id}, 'preview')">Preview</button>
+      ${isAdmin ? `<a class="btn btn-ghost btn-sm" title="Costing sheet: supplier prices, landed cost, margin" href="/costing-sheet/${q.id}">Costing</a>` : ''}
       <button class="btn btn-ghost btn-sm btn-danger btn-x" title="Delete this quotation" onclick="deleteQuotation(${q.id}, '${q.quote_number}')">×</button>
     `,
   });

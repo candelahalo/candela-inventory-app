@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Costing sheet{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 id="qc-title">Costing sheet</h1>
+    <p id="qc-sub">Supplier price × rate + shipping = landed cost. AED, without VAT. Admin only.</p>
+  </div>
+  <div class="head-actions" id="qc-actions"></div>
+</div>
+<div id="qc-body"></div>
+{% endblock %}
+
+{% block script %}
+<script>
+const QID = {{ quotation_id }};
+const esc = s => escHtml(s == null ? '' : s);
+const n2 = v => fmtNum(v, 2);
+const num = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
+const body = document.getElementById('qc-body');
+let D = null, dirty = false;
+
+function calc(r) {
+  const sp = num(r.supplier_price);
+  const rate = r.supplier_currency === 'AED' ? 1 : num(r.fx_rate);
+  const fromSupplier = sp > 0 && rate > 0;
+  const aed = fromSupplier ? sp * rate : 0;
+  const ship = fromSupplier ? aed * num(r.ship_pct) / 100 : 0;
+  const landed = fromSupplier ? aed + ship : num(r.unit_cost);
+  const tm = num(r.target_margin);
+  const disc = num(r.discount_pct);  // aimed at the price after the line's discount
+  const sugg = tm < 100 && disc < 100 ? landed / (1 - tm / 100) / (1 - disc / 100) : 0;
+  const net = num(r.unit_price) * (1 - num(r.discount_pct) / 100);
+  const tc = r.qty * landed, ts = r.qty * net;
+  return { fromSupplier, landed, sugg, tc, ts, profit: ts - tc, pct: ts ? (ts - tc) / ts * 100 : null };
+}
+
+const pctCell = (p, target) => p == null ? '—'
+  : `<span class="${p < 0 ? 'overdue-text' : (target && p < target - 0.05 ? 'qc-low' : 'sd-ok')}">${p.toFixed(1)}%</span>`;
+
+function render() {
+  const q = D.quotation, locked = q.locked;
+  document.getElementById('qc-title').textContent = 'Costing sheet · ' + q.number;
+  document.getElementById('qc-sub').innerHTML = `${D.project ? esc(D.project.name) + ' · ' : ''}${esc(D.customer)} · `
+    + `Supplier price × rate + shipping = landed cost. AED, without VAT. Admin only.`;
+  document.getElementById('qc-actions').innerHTML = `
+    ${D.project ? `<a class="btn btn-ghost" href="/costing?project=${D.project.id}">← Project costing</a>` : ''}
+    <button class="btn btn-ghost" onclick="withDownloadToken('download', t => '/quote-costing/${QID}/xlsx?token=' + t)">Export Excel</button>
+    <button class="btn" id="qc-save" onclick="save()">Save</button>`;
+  const cur = c => ['', 'AED', 'USD', 'EUR'].map(x => `<option value="${x}"${x === (c || '') ? ' selected' : ''}>${x || '—'}</option>`).join('');
+  let lastSection = null;
+  const rows = D.lines.map((r, i) => {
+    let head = '';
+    if (r.section && r.section !== lastSection) head = `<tr class="qc-sec"><td colspan="15">${esc(r.section)}</td></tr>`;
+    lastSection = r.section;
+    return head + `<tr data-i="${i}">
+      <td class="qc-leg">${esc(r.type_code)}</td>
+      <td class="qc-item">${r.product_id ? `<a class="panel-link" href="/products/view/${r.product_id}">${esc(r.name)}</a>` : esc(r.name)}${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}</td>
+      <td class="num">${r.qty}<div class="sub">${esc(r.unit)}</div></td>
+      <td><input class="qc-in qc-sup" data-f="supplier" value="${esc(r.supplier)}" placeholder="Supplier"></td>
+      <td><input class="qc-in num" data-f="supplier_price" type="number" step="0.01" min="0" value="${r.supplier_price ?? ''}"></td>
+      <td><select class="qc-in qc-cur" data-f="supplier_currency">${cur(r.supplier_currency)}</select></td>
+      <td><input class="qc-in num qc-rate" data-f="fx_rate" type="number" step="0.001" min="0" value="${r.supplier_currency === 'AED' ? 1 : (r.fx_rate ?? '')}"${r.supplier_currency === 'AED' ? ' disabled' : ''}></td>
+      <td><input class="qc-in num qc-pct" data-f="ship_pct" type="number" step="0.1" min="0" value="${r.ship_pct ?? ''}"></td>
+      <td><input class="qc-in num qc-landed" data-f="unit_cost" type="number" step="0.01" min="0" title="Landed cost per piece. Worked out when there is a supplier price; otherwise type it."></td>
+      <td><input class="qc-in num qc-pct" data-f="target_margin" type="number" step="1" min="0" max="99" value="${r.target_margin ?? ''}"></td>
+      <td><input class="qc-in num qc-price" data-f="unit_price" type="number" step="0.01" min="0" value="${r.unit_price}"${locked ? ' disabled title="Quotation accepted: prices are locked"' : ''}>
+        <div class="qc-under">${r.discount_pct ? `<span class="sub" title="Discount on this line">−${(+r.discount_pct).toFixed(1)}%</span>` : '<span></span>'}<button type="button" class="qc-sugg" title="Suggested price at the target margin: click to use it" onclick="useSuggested(${i})"${locked ? ' disabled' : ''}></button></div></td>
+      <td class="num qc-tc"></td><td class="num qc-ts"></td><td class="num qc-pr"></td><td class="num qc-pc"></td>
+    </tr>`;
+  }).join('');
+  body.innerHTML = `
+    <div class="kpis" id="qc-kpis"></div>
+    ${locked ? '<div class="imp-banner">This quotation is accepted, so its prices are locked. Costs can still be filled in.</div>' : ''}
+    <div class="panel qc-all">
+      <strong>Set for all lines</strong>
+      <label>USD rate <input id="all-USD" class="qc-in num" type="number" step="0.001" value="${D.rates.USD ?? ''}"></label>
+      <label>EUR rate <input id="all-EUR" class="qc-in num" type="number" step="0.001" value="${D.rates.EUR ?? ''}"></label>
+      <label>Shipping % <input id="all-ship" class="qc-in num" type="number" step="0.1" value="${D.defaults.ship_pct}"></label>
+      <label>Target margin % <input id="all-tm" class="qc-in num" type="number" step="1" value="${D.defaults.target_margin}"></label>
+      <button class="btn btn-ghost btn-sm" onclick="applyAll()">Apply to all lines</button>
+      ${locked ? '' : '<button class="btn btn-ghost btn-sm" onclick="useAllSuggested()">Use suggested prices</button>'}
+    </div>
+    <div class="panel"><div class="table-scroll"><table class="qc-table"><thead><tr>
+      <th title="Legend in the lighting layout">Legend</th><th>Item</th><th class="num">Qty</th><th>Supplier</th>
+      <th class="num">Supplier<br>price</th><th>Cur</th><th class="num">Rate</th><th class="num">Ship %</th>
+      <th class="num">Landed<br>cost</th><th class="num" title="Target margin: suggested price = landed ÷ (1 − target %)">Target<br>%</th><th class="num" title="Under each price: the suggested price at the target margin (click to use it)">Selling price<br><span class="qc-th-sub">suggested</span></th>
+      <th class="num">Total<br>cost</th><th class="num">Total<br>selling</th><th class="num">Profit</th><th class="num">Margin</th>
+    </tr></thead><tbody>${rows}</tbody><tfoot><tr id="qc-foot"></tr></tfoot></table></div></div>`;
+  D.lines.forEach((r, i) => refreshRow(i));
+  refreshTotals();
+}
+
+function rowEl(i) { return body.querySelector(`tr[data-i="${i}"]`); }
+
+function refreshRow(i) {
+  const r = D.lines[i], c = calc(r), tr = rowEl(i);
+  const lc = tr.querySelector('[data-f=unit_cost]');
+  lc.readOnly = c.fromSupplier;
+  lc.classList.toggle('qc-calc', c.fromSupplier);
+  if (c.fromSupplier || document.activeElement !== lc) lc.value = c.fromSupplier ? c.landed.toFixed(2) : (r.unit_cost ? +(+r.unit_cost).toFixed(2) : '');
+  tr.querySelector('.qc-sugg').textContent = c.sugg ? '↳ ' + fmtNum(Math.ceil(c.sugg), 0) : '';
+  tr.querySelector('.qc-tc').textContent = n2(c.tc);
+  tr.querySelector('.qc-ts').textContent = n2(c.ts);
+  tr.querySelector('.qc-pr').innerHTML = `<span class="${c.profit < 0 ? 'overdue-text' : ''}">${n2(c.profit)}</span>`;
+  tr.querySelector('.qc-pc').innerHTML = pctCell(c.pct, num(r.target_margin));
+  tr.classList.toggle('qc-nocost', !c.landed);
+}
+
+function refreshTotals() {
+  let tc = 0, ts = 0, missing = 0;
+  D.lines.forEach(r => { const c = calc(r); tc += c.tc; ts += c.ts; if (!c.landed) missing++; });
+  const pr = ts - tc, pct = ts ? pr / ts * 100 : null;
+  document.getElementById('qc-foot').innerHTML = `<td colspan="11"><strong>Total</strong>${missing ? ` <span class="qc-low">· ${missing} line${missing > 1 ? 's' : ''} without cost</span>` : ''}</td>
+    <td class="num"><strong>${n2(tc)}</strong></td><td class="num"><strong>${n2(ts)}</strong></td>
+    <td class="num"><strong>${n2(pr)}</strong></td><td class="num"><strong>${pctCell(pct)}</strong></td>`;
+  const kpi = (v, l, cls) => `<div class="kpi"><div class="kpi-num ${cls || ''}">${v}</div><div class="kpi-label">${l}</div></div>`;
+  const fr = D.quotation.freight;
+  document.getElementById('qc-kpis').innerHTML = kpi(n2(ts), 'Selling (items)') + kpi(n2(tc), 'Landed cost')
+    + kpi(`${n2(pr)} <small>${pct == null ? '—' : pct.toFixed(1) + '%'}</small>`, 'Profit', pr < 0 ? 'overdue-text' : '')
+    + kpi(fr ? n2(fr) : '—', 'Freight charged on the quote');
+}
+
+function markDirty() {
+  dirty = true;
+  const b = document.getElementById('qc-save');
+  if (b) b.textContent = 'Save changes';
+}
+
+body.addEventListener('input', e => {
+  const tr = e.target.closest('tr[data-i]'), f = e.target.dataset.f;
+  if (!tr || !f) return;
+  const i = +tr.dataset.i, r = D.lines[i];
+  if (f === 'supplier_currency') {
+    r.supplier_currency = e.target.value || null;
+    const rate = tr.querySelector('[data-f=fx_rate]');
+    if (r.supplier_currency === 'AED') { r.fx_rate = 1; rate.value = 1; rate.disabled = true; }
+    else { rate.disabled = false; r.fx_rate = D.rates[r.supplier_currency] ?? r.fx_rate; rate.value = r.fx_rate ?? ''; }
+  } else if (f === 'supplier') r.supplier = e.target.value;
+  else r[f] = e.target.value === '' ? null : parseFloat(e.target.value);
+  refreshRow(i); refreshTotals(); markDirty();
+});
+
+function useSuggested(i) {
+  const r = D.lines[i], c = calc(r);
+  if (!c.sugg) return;
+  r.unit_price = Math.ceil(c.sugg);
+  rowEl(i).querySelector('[data-f=unit_price]').value = r.unit_price;
+  refreshRow(i); refreshTotals(); markDirty();
+}
+
+function useAllSuggested() {
+  if (!confirm('Set every line with a cost to its suggested price?')) return;
+  D.lines.forEach((r, i) => { if (calc(r).sugg) useSuggested(i); });
+}
+
+function applyAll() {
+  const v = id => { const x = document.getElementById(id).value; return x === '' ? null : parseFloat(x); };
+  const usd = v('all-USD'), eur = v('all-EUR'), ship = v('all-ship'), tm = v('all-tm');
+  D.rates.USD = usd; D.rates.EUR = eur;
+  D.lines.forEach((r, i) => {
+    if (r.supplier_currency === 'USD' && usd != null) r.fx_rate = usd;
+    if (r.supplier_currency === 'EUR' && eur != null) r.fx_rate = eur;
+    if (ship != null) r.ship_pct = ship;
+    if (tm != null) r.target_margin = tm;
+    const tr = rowEl(i);
+    tr.querySelector('[data-f=fx_rate]').value = r.supplier_currency === 'AED' ? 1 : (r.fx_rate ?? '');
+    tr.querySelector('[data-f=ship_pct]').value = r.ship_pct ?? '';
+    tr.querySelector('[data-f=target_margin]').value = r.target_margin ?? '';
+    refreshRow(i);
+  });
+  refreshTotals(); markDirty();
+}
+
+async function save() {
+  const btn = document.getElementById('qc-save');
+  btn.disabled = true;
+  try {
+    const lines = D.lines.map(r => ({ id: r.id, supplier: r.supplier, supplier_price: r.supplier_price, supplier_currency: r.supplier_currency,
+      fx_rate: r.fx_rate, ship_pct: r.ship_pct, target_margin: r.target_margin, unit_cost: calc(r).landed, unit_price: r.unit_price }));
+    const res = await api('/quote-costing/' + QID, { method: 'PUT', body: JSON.stringify({ lines }) });
+    D = res; dirty = false; render();
+    toast(`Saved · ${res.cost_changed} cost${res.cost_changed === 1 ? '' : 's'}, ${res.price_changed} price${res.price_changed === 1 ? '' : 's'} updated on ${res.quotation.number}`);
+  } catch (err) { toast(err.message, true); btn.disabled = false; }
+}
+
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+(async () => {
+  const s = getSession();
+  if (!s || s.role !== 'admin') { body.innerHTML = '<div class="panel"><p>The costing sheet is for admins only.</p></div>'; return; }
+  try { D = await api('/quote-costing/' + QID); render(); }
+  catch (err) { body.innerHTML = `<div class="panel"><p>${esc(err.message)}</p></div>`; }
+})();
+</script>
+{% endblock %}

@@ -328,6 +328,10 @@ class QuotationItem(Base):
     supplier_ref = Column(String(255))
     supplier_price = Column(Float)
     supplier_currency = Column(String(3))
+    # Costing sheet: rate to AED, shipping % on top, and the margin the price was aimed at
+    fx_rate = Column(Float)
+    ship_pct = Column(Float)
+    target_margin = Column(Float)
 
     quotation = relationship("Quotation", back_populates="items")
     product = relationship("Product")

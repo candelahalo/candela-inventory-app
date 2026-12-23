@@ -55,6 +55,13 @@ def ui_costing(request: Request):
     return templates.TemplateResponse("costing.html", {"request": request, "active": "costing"})
 
 
+@router.get("/costing-sheet/{quotation_id}")
+def ui_quote_costing(quotation_id: int, request: Request, db: Session = Depends(get_db)):
+    if not db.get(models.Quotation, quotation_id):
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    return templates.TemplateResponse("quote_costing.html", {"request": request, "active": "costing", "quotation_id": quotation_id})
+
+
 @router.get("/stock")
 def ui_stock(request: Request):
     return templates.TemplateResponse("stock.html", {"request": request, "active": "stock"})

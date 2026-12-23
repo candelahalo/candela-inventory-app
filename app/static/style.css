@@ -1509,3 +1509,34 @@ table.dt td .dt-name { display: block; min-width: 150px; }
 .kpis.kpis-5 { grid-template-columns: repeat(5, 1fr); }
 @media (max-width: 1100px) { .kpis.kpis-5 { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 640px) { .kpis.kpis-5 { grid-template-columns: repeat(2, 1fr); } }
+/* Costing sheet of a quotation */
+.qc-all { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.qc-all label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.qc-all .qc-in { width: 80px; }
+table.qc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.qc-table th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 8px 4px; border-bottom: 1px solid var(--line); line-height: 1.25; }
+table.qc-table td { padding: 5px 4px; border-bottom: 1px solid var(--paper-2); vertical-align: middle; }
+table.qc-table .num { text-align: right; }
+table.qc-table tfoot td { border-top: 2px solid var(--line); border-bottom: 0; padding-top: 10px; }
+.qc-in { width: 100%; min-width: 54px; padding: 4px 5px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.qc-in.num { text-align: right; }
+.qc-sup { min-width: 78px; }
+.qc-cur { min-width: 58px; }
+.qc-pct { min-width: 44px; }
+.qc-price { min-width: 72px; font-weight: 600; }
+.qc-in.qc-calc { background: var(--paper-2); border-color: transparent; }
+.qc-in:disabled { background: var(--paper-2); color: var(--muted); }
+.qc-leg { font-weight: 600; color: var(--muted); white-space: nowrap; }
+.qc-item { min-width: 130px; max-width: 190px; font-size: 12px; line-height: 1.3; }
+.qc-item .sub { font-size: 10.5px; word-break: break-all; }
+.qc-landed { min-width: 74px; }
+.qc-rate { min-width: 58px; }
+.qc-sec td { font-weight: 700; font-size: 12px; letter-spacing: .04em; background: var(--paper-2); }
+.qc-sugg { background: none; border: 0; color: var(--amber-deep); cursor: pointer; font: inherit; text-decoration: underline dotted; padding: 0; }
+.qc-sugg:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+.qc-low { color: #b7791f; }
+tr.qc-nocost td.qc-leg { box-shadow: inset 3px 0 0 #e0b04c; }
+.qc-under { white-space: nowrap; display: flex; justify-content: space-between; gap: 6px; margin-top: 2px; font-size: 11px; }
+.qc-under .qc-sugg { font-size: 11px; }
+.qc-th-sub { text-transform: none; color: var(--amber-deep); font-weight: 500; }
+.qc-item a { white-space: normal; }
