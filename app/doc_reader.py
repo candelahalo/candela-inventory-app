@@ -35,7 +35,7 @@ For an Emirates ID give the ID number (784-....). For a vehicle registration (Mu
 TYPES = ["Trade Licence", "VAT Certificate", "Chamber of Commerce", "Establishment Card (Immigration)",
          "Establishment Card (MOHRE)", "Tenancy Contract (Ejari)", "Office Insurance", "Workmen Compensation Insurance",
          "Third Party Liability Insurance", "Civil Defence Certificate", "ESMA / ECAS Certificate", "ISO Certificate",
-         "Bank Guarantee", "Passport", "Residence Visa", "Emirates ID", "Labour Card / Work Permit", "Medical Insurance",
+         "Bank Guarantee", "Corporate Tax Certificate", "Passport", "Residence Visa", "Emirates ID", "Labour Card / Work Permit", "Medical Insurance",
          "Driving Licence", "Labour Contract", "Registration (Mulkiya)", "Vehicle Insurance", "Vehicle Test"]
 
 

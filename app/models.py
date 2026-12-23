@@ -715,6 +715,11 @@ class CompanyDocument(Base):
     issue_date = Column(Date)
     expiry_date = Column(Date, index=True)           # empty: doesn't expire
     remind_days = Column(Integer, nullable=False, default=30, server_default="30")
+    company = Column(String(120))                    # whose document: Candelaria / Candela Lighting & Automation
+    issued_by = Column(String(120))                  # DET, GDRFA, ICP Sharjah, FTA, insurer...
+    extra = Column(JSON)                             # other numbers: {"register_no": "...", "dcci_no": "..."}
+    renewal_fee = Column(Float)                      # AED paid at the last renewal
+    repeat_months = Column(Integer)                  # a due date that repeats (VAT return: 3, Corporate Tax: 12)
     notes = Column(Text)
     filename = Column(String(255))
     path = Column(String(500))

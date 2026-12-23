@@ -6,11 +6,16 @@
     <h1>Documents</h1>
     <p>Company, staff and vehicle documents with expiry dates. Reminders start before each one expires.</p>
   </div>
-  <div class="head-actions"><button class="btn" id="add-btn">+ Add document</button></div>
+  <div class="head-actions"><button class="btn btn-ghost" id="types-btn" title="Add or change document types: their numbers, issuer, repeat and reminder">Document types</button><button class="btn" id="add-btn">+ Add document</button></div>
 </div>
 
 <div class="doc-sum" id="doc-sum"></div>
 <div class="tabs" id="doc-tabs" role="tablist"></div>
+<div class="doc-viewbar" id="doc-viewbar" style="display:none">
+  <span class="muted">Show</span>
+  <button type="button" class="btn btn-ghost btn-sm" id="view-person" onclick="setView('person')">By person</button>
+  <button type="button" class="btn btn-ghost btn-sm" id="view-list" onclick="setView('list')">List</button>
+</div>
 <div class="panel"><div id="doc-table"></div></div>
 
 <!-- Add / edit / renew -->
@@ -29,13 +34,20 @@
             <option value="staff">Staff</option>
             <option value="vehicle">Vehicle</option>
           </select></div>
-        <div class="field"><label>Document</label><input name="doc_type" id="doc-type" list="doc-types" required placeholder="e.g. Trade Licence"><datalist id="doc-types"></datalist></div>
-        <div class="field"><label id="doc-holder-lbl">Company</label><input name="holder" id="doc-holder" list="doc-holders"><datalist id="doc-holders"></datalist></div>
-        <div class="field"><label>Number</label><input name="number" placeholder="Licence / ID / plate no."></div>
+        <div class="field"><label>Document</label><input name="doc_type" id="doc-type" list="doc-types" required placeholder="e.g. Trade Licence" autocomplete="off"><datalist id="doc-types"></datalist></div>
+        <div class="field"><label>Company</label><input name="company" id="doc-company" list="doc-companies" autocomplete="off"><datalist id="doc-companies"></datalist></div>
+        <div class="field"><label id="doc-holder-lbl">Company</label><input name="holder" id="doc-holder" list="doc-holders" autocomplete="off"><datalist id="doc-holders"></datalist></div>
+        <div class="field"><label id="doc-number-lbl">Number</label><input name="number" placeholder="Licence / ID / plate no."></div>
+        <div id="doc-extra" class="doc-extra"></div>
+        <div class="field"><label>Issued by</label><input name="issued_by" placeholder="e.g. Dubai DET, GDRFA, ICP, FTA"></div>
+        <div class="field"><label>Renewal fee (AED)</label><input name="renewal_fee" type="number" step="0.01" min="0" placeholder="e.g. 13070"></div>
         <div class="field"><label>Issue date</label><input name="issue_date" type="date"></div>
-        <div class="field"><label>Expiry date</label><input name="expiry_date" type="date" id="doc-expiry"></div>
-        <div class="field"><label>Remind me (days before expiry)</label><input name="remind_days" type="number" min="0" max="365" value="30"></div>
-        <div class="field"><label id="doc-file-lbl">Scan (PDF, JPG or PNG)</label><input name="file" type="file" id="doc-file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
+        <div class="field"><label id="doc-expiry-lbl">Expiry date</label><input name="expiry_date" type="date" id="doc-expiry"></div>
+        <div class="field"><label>Repeats</label><select name="repeat_months" id="doc-repeat">
+            <option value="0">No: it expires</option><option value="1">Every month</option><option value="3">Every 3 months</option>
+            <option value="6">Every 6 months</option><option value="12">Every year</option></select></div>
+        <div class="field"><label>Remind me (days before)</label><input name="remind_days" type="number" min="0" max="365" value="30"></div>
+        <div class="field"><label id="doc-file-lbl">Scan (optional)</label><input name="file" type="file" id="doc-file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
         <div class="field span2"><label>Notes</label><textarea name="notes" rows="2" placeholder="e.g. renew through the PRO; needs Ejari first"></textarea></div>
       </div>
       <div class="modal-foot">
@@ -45,6 +57,22 @@
     </form>
   </div>
 </div>
+<!-- Document types: what each kind of document records -->
+<div id="types-overlay" class="modal-overlay" onclick="if (event.target === this) closeTypes()">
+  <div class="modal-card types-card" role="dialog" aria-modal="true" aria-labelledby="types-title">
+    <h2 id="types-title">Document types</h2>
+    <p class="modal-sub">Add a new kind of document any time. <strong>Other numbers</strong>: extra boxes on the form, separated by commas.
+      <strong>Repeats</strong>: for due dates like VAT returns; "Done" moves it to the next one.</p>
+    <div class="table-scroll"><table class="types-table"><thead><tr>
+      <th>Document type</th><th>Group</th><th>Number is called</th><th>Other numbers</th><th>Issued by</th><th>Repeats</th><th>Remind (days)</th><th></th>
+    </tr></thead><tbody id="types-body"></tbody></table></div>
+    <div><button type="button" class="btn btn-ghost btn-sm" onclick="addTypeRow()">+ Add type</button></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeTypes()">Cancel</button>
+      <button type="button" class="btn" onclick="saveTypes()">Save types</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block script %}
@@ -52,13 +80,10 @@
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const GROUPS = { company: 'Company', staff: 'Staff', vehicle: 'Vehicles' };
 const HOLDER = { company: 'Company', staff: 'Staff name', vehicle: 'Vehicle (plate no.)' };
-const SUGGEST = {
-  company: ['Trade Licence', 'VAT Certificate', 'Chamber of Commerce', 'Establishment Card (Immigration)', 'Establishment Card (MOHRE)',
-            'Tenancy Contract (Ejari)', 'Office Insurance', 'Workmen Compensation Insurance', 'Third Party Liability Insurance',
-            'Civil Defence Certificate', 'ESMA / ECAS Certificate', 'ISO Certificate', 'Bank Guarantee'],
-  staff: ['Passport', 'Residence Visa', 'Emirates ID', 'Labour Card / Work Permit', 'Medical Insurance', 'Driving Licence', 'Labour Contract'],
-  vehicle: ['Registration (Mulkiya)', 'Vehicle Insurance', 'Vehicle Test'],
-};
+let TYPES = [];  // from Document types (editable)
+const typeOf = name => TYPES.find(t => t.name.toLowerCase() === String(name || '').trim().toLowerCase());
+const REPEAT = { 1: 'monthly', 3: 'every 3 months', 6: 'every 6 months', 12: 'yearly' };
+let view = 'person';
 const COMPANIES = ['Candela Lighting and Automation LLC', 'Candelaria Light Fittings Trading LLC'];
 let docs = [], activeGroup = 'all';
 const ADMIN = (() => { const s = getSession(); return !!(s && s.role === 'admin'); })();
@@ -78,8 +103,11 @@ function renderSum() {
     { n: c('due'), label: 'expiring soon', cls: 'amber' },
     { n: c('ok') + c('none'), label: 'valid', cls: 'green' },
   ];
+  const soon = docs.filter(d => d.days_left != null && d.days_left <= 90 && d.renewal_fee);
+  const fees = soon.reduce((a, d) => a + d.renewal_fee, 0);
   document.getElementById('doc-sum').innerHTML = chips.map(x =>
-    `<span class="chip ${x.cls} ${x.n ? '' : 'zero'}"><span class="chip-n">${x.n}</span><span class="chip-l">${x.label}</span></span>`).join('');
+    `<span class="chip ${x.cls} ${x.n ? '' : 'zero'}"><span class="chip-n">${x.n}</span><span class="chip-l">${x.label}</span></span>`).join('')
+    + `<span class="chip ${fees ? '' : 'zero'}" title="${esc(soon.map(d => d.doc_type + ': ' + fmtNum(d.renewal_fee, 2)).join('\n'))}"><span class="chip-n">${fees ? fmtNum(fees, 0) : '0'}</span><span class="chip-l">AED renewals in the next 90 days</span></span>`;
 }
 
 function render() {
@@ -91,6 +119,11 @@ function render() {
     return `<button type="button" class="tab${t === activeGroup ? ' active' : ''}" role="tab" onclick="setGroup('${t}')">
       ${t === 'all' ? 'All' : GROUPS[t]} <span class="tab-count${warn ? ' warn' : ''}">${warn ? warn + ' due' : list.length}</span></button>`;
   }).join('');
+  const bar = document.getElementById('doc-viewbar');
+  bar.style.display = activeGroup === 'staff' ? '' : 'none';
+  document.getElementById('view-person').classList.toggle('active', view === 'person');
+  document.getElementById('view-list').classList.toggle('active', view === 'list');
+  if (activeGroup === 'staff' && view === 'person') { renderPeople(); return; }
   DataTable.render({
     containerId: 'doc-table',
     storageKey: 'documents',
@@ -99,29 +132,127 @@ function render() {
     columns: [
       { key: 'doc', label: 'Document', value: d => d.doc_type,
         render: d => `<a href="#" class="panel-link" onclick="editDoc(${d.id}); return false;">${esc(d.doc_type)}</a>${activeGroup === 'all' ? `<div class="sub">${GROUPS[d.category]}</div>` : ''}` },
-      { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') },
-      { key: 'number', label: 'Number', value: d => d.number || '', render: d => d.number ? `<span class="mono">${esc(d.number)}</span>` : '—' },
-      { key: 'expiry', label: 'Expiry', value: d => d.expiry_date || '9999', render: d => `<span class="nowrap">${fmtDate(d.expiry_date)}</span>` },
+      { key: 'holder', label: 'For', value: d => d.holder || '', render: d => esc(d.holder || '—') + (d.company && d.company !== d.holder ? `<div class="sub">${esc(d.company)}</div>` : '') },
+      { key: 'number', label: 'Number', value: d => d.number || '',
+        render: d => {
+          const t = typeOf(d.doc_type), ex = Object.entries(d.extra || {});
+          return (d.number ? `<span class="mono">${esc(d.number)}</span>${t && t.number ? `<span class="sub"> ${esc(t.number)}</span>` : ''}` : '—')
+            + ex.map(([k, v]) => `<div class="sub">${esc(k)} <span class="mono">${esc(v)}</span></div>`).join('');
+        } },
+      { key: 'issued', label: 'Issued by', value: d => d.issued_by || '', render: d => esc(d.issued_by || '—') },
+      { key: 'expiry', label: 'Expiry / due', value: d => d.expiry_date || '9999',
+        render: d => `<span class="nowrap">${fmtDate(d.expiry_date)}</span>${d.repeat_months ? `<div class="sub">due ${REPEAT[d.repeat_months]}</div>` : ''}` },
+      { key: 'fee', label: 'Renewal fee', numeric: true, value: d => d.renewal_fee || 0, render: d => d.renewal_fee ? fmtNum(d.renewal_fee, 2) : '—' },
       { key: 'left', label: 'Status', value: d => d.days_left == null ? 99999 : d.days_left, render: stateBadge },
-      { key: 'file', label: 'Scan', value: d => d.filename || '',
-        render: d => d.filename ? `<a href="#" class="po-file" onclick="openFile(${d.id}); return false;" title="${esc(d.filename)}">📎 Open</a>` : '<span class="muted">—</span>' },
+      ...(docs.some(d => d.filename) ? [{ key: 'file', label: 'Scan', value: d => d.filename || '',
+        render: d => d.filename ? `<a href="#" class="po-file" onclick="openFile(${d.id}); return false;" title="${esc(d.filename)}">📎 Open</a>` : '<span class="muted">—</span>' }] : []),
     ],
     actions: d => `
-      ${d.state === 'expired' || d.state === 'due' ? `<button class="btn btn-sm" onclick="renewDoc(${d.id})">Renew</button>` : ''}
+      ${d.repeat_months && (d.state === 'expired' || d.state === 'due') ? `<button class="btn btn-sm" title="Mark this one done: moves to the next due date" onclick="doneDoc(${d.id})">Done</button>`
+        : d.state === 'expired' || d.state === 'due' ? `<button class="btn btn-sm" onclick="renewDoc(${d.id})">Renew</button>` : ''}
       <button class="btn btn-ghost btn-sm" onclick="editDoc(${d.id})">Edit</button>
       <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteDoc(${d.id})">Delete</button>`,
   });
 }
+// Staff, one row per person: each staff document type a column (Passport, Visa, Emirates ID...)
+function renderPeople() {
+  const staff = docs.filter(d => d.category === 'staff');
+  const order = TYPES.filter(t => t.group === 'staff').map(t => t.name);
+  const cols = [...new Set([...order, ...staff.map(d => d.doc_type)])].filter(n => staff.some(d => d.doc_type === n));
+  const people = [...new Set(staff.map(d => d.holder || '—'))].sort();
+  const cell = d => !d ? '<td class="muted">—</td>'
+    : `<td><a href="#" class="dp-cell" onclick="editDoc(${d.id}); return false;"><span class="nowrap">${fmtDate(d.expiry_date)}</span><br>${stateBadge(d)}</a></td>`;
+  const worst = p => Math.min(...staff.filter(d => (d.holder || '—') === p && d.days_left != null).map(d => d.days_left), 99999);
+  people.sort((a, b) => worst(a) - worst(b));
+  document.getElementById('doc-table').innerHTML = !staff.length ? '<p class="muted">No staff documents yet.</p>' : `
+    <div class="table-scroll"><table class="dp-table"><thead><tr><th>Staff</th><th>Company</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
+    ${people.map(p => {
+      const mine = staff.filter(d => (d.holder || '—') === p);
+      const comp = [...new Set(mine.map(d => d.company).filter(Boolean))].join(', ');
+      return `<tr><td><strong>${esc(p)}</strong></td><td class="sub">${esc(comp || '—')}</td>${cols.map(c => cell(mine.find(d => d.doc_type === c))).join('')}</tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+function setView(v) { view = v; try { localStorage.setItem('docView', v); } catch (e) {} render(); }
+
+async function doneDoc(id) {
+  const d = docs.find(x => x.id === id);
+  if (!confirm(`Mark "${d.doc_type}" due ${fmtDate(d.expiry_date)} as done? It moves to the next due date.`)) return;
+  try { const r = await api(`/documents/${id}/done`, { method: 'POST' }); toast(`Done. Next due ${fmtDate(r.expiry_date)}`); await load(); }
+  catch (err) { toast(err.message, true); }
+}
+
+// ---- Document types editor ----
+function typeRow(t) {
+  const g = ['company', 'staff', 'vehicle'].map(x => `<option value="${x}"${x === t.group ? ' selected' : ''}>${GROUPS[x]}</option>`).join('');
+  const r = [0, 1, 3, 6, 12].map(x => `<option value="${x}"${x === (t.repeat || 0) ? ' selected' : ''}>${x ? REPEAT[x] : 'no'}</option>`).join('');
+  return `<tr><td><input class="tt-name" value="${esc(t.name || '')}" placeholder="e.g. Fire Safety Contract"></td>
+    <td><select class="tt-group">${g}</select></td>
+    <td><input class="tt-number" value="${esc(t.number || '')}" placeholder="e.g. Policy no."></td>
+    <td><input class="tt-fields" value="${esc((t.fields || []).join(', '))}"${t.name ? '' : ' placeholder="e.g. Card no., Sponsor"'}></td>
+    <td><input class="tt-issued" value="${esc(t.issued_by || '')}"></td>
+    <td><select class="tt-repeat">${r}</select></td>
+    <td><input class="tt-remind" type="number" min="0" max="365" value="${t.remind ?? 30}"></td>
+    <td><button type="button" class="btn btn-ghost btn-sm btn-x" title="Remove" onclick="this.closest('tr').remove()">×</button></td></tr>`;
+}
+function openTypes() {
+  document.getElementById('types-body').innerHTML = TYPES.map(typeRow).join('');
+  document.getElementById('types-overlay').classList.add('open');
+}
+function closeTypes() { document.getElementById('types-overlay').classList.remove('open'); }
+function addTypeRow() {
+  const tb = document.getElementById('types-body');
+  tb.insertAdjacentHTML('beforeend', typeRow({ group: activeGroup === 'all' ? 'company' : activeGroup, remind: 30 }));
+  tb.lastElementChild.querySelector('.tt-name').focus();
+}
+async function saveTypes() {
+  const rows = [...document.querySelectorAll('#types-body tr')].map(tr => ({
+    name: tr.querySelector('.tt-name').value.trim(), group: tr.querySelector('.tt-group').value,
+    number: tr.querySelector('.tt-number').value.trim(),
+    fields: tr.querySelector('.tt-fields').value.split(',').map(x => x.trim()).filter(Boolean),
+    issued_by: tr.querySelector('.tt-issued').value.trim(), repeat: +tr.querySelector('.tt-repeat').value,
+    remind: +tr.querySelector('.tt-remind').value || 0,
+  })).filter(t => t.name);
+  try { TYPES = await api('/documents/types', { method: 'PUT', body: JSON.stringify(rows) }); closeTypes(); toast('Document types saved'); render(); }
+  catch (err) { toast(err.message, true); }
+}
+document.getElementById('types-btn').addEventListener('click', openTypes);
+
 function setGroup(g) { activeGroup = g; history.replaceState(null, '', g === 'all' ? location.pathname : '#group=' + g); render(); }
 
 function fillLists() {
   const cat = document.getElementById('doc-cat').value;
-  document.getElementById('doc-types').innerHTML = SUGGEST[cat].map(x => `<option value="${esc(x)}">`).join('');
+  document.getElementById('doc-types').innerHTML = TYPES.filter(t => t.group === cat).map(t => `<option value="${esc(t.name)}">`).join('');
+  document.getElementById('doc-companies').innerHTML = [...new Set([...COMPANIES, ...docs.map(d => d.company).filter(Boolean)])].map(x => `<option value="${esc(x)}">`).join('');
   const holders = [...new Set([...(cat === 'company' ? COMPANIES : []), ...docs.filter(d => d.category === cat && d.holder).map(d => d.holder)])];
   document.getElementById('doc-holders').innerHTML = holders.map(x => `<option value="${esc(x)}">`).join('');
   document.getElementById('doc-holder-lbl').textContent = HOLDER[cat];
+  document.getElementById('doc-holder').closest('.field').style.display = cat === 'company' ? 'none' : '';  // the company is the holder
 }
 document.getElementById('doc-cat').addEventListener('change', fillLists);
+
+// The type decides the number's name, the other-number boxes, and (for a new document) issuer / repeat / reminder
+function applyType(fresh) {
+  const f = document.getElementById('doc-form'), t = typeOf(f.doc_type.value);
+  document.getElementById('doc-number-lbl').textContent = (t && t.number) || 'Number';
+  const keep = {};
+  document.querySelectorAll('#doc-extra input').forEach(i => { if (i.value.trim()) keep[i.dataset.k] = i.value; });
+  const cur = Object.assign({}, f._extra || {}, keep);
+  const names = [...new Set([...((t && t.fields) || []), ...Object.keys(cur)])];
+  document.getElementById('doc-extra').innerHTML = names.map(n =>
+    `<div class="field"><label>${esc(n)}</label><input data-k="${esc(n)}" value="${esc(cur[n] || '')}"></div>`).join('');
+  if (t && fresh) {
+    if (t.issued_by && !f.issued_by.value) f.issued_by.value = t.issued_by;
+    f.repeat_months.value = String(t.repeat || 0);
+    f.remind_days.value = t.remind ?? 30;
+  }
+  dateLabel();
+}
+function dateLabel() {
+  const r = +document.getElementById('doc-repeat').value;
+  document.getElementById('doc-expiry-lbl').textContent = r ? 'Next due date' : 'Expiry date';
+}
+document.getElementById('doc-type').addEventListener('change', () => applyType(!document.getElementById('doc-id').value));
+document.getElementById('doc-repeat').addEventListener('change', dateLabel);
 
 function openDoc(d, renew) {
   const f = document.getElementById('doc-form');
@@ -134,14 +265,21 @@ function openDoc(d, renew) {
     f.doc_type.value = d.doc_type; f.holder.value = d.holder || ''; f.number.value = d.number || '';
     f.issue_date.value = renew ? '' : (d.issue_date || ''); f.expiry_date.value = renew ? '' : (d.expiry_date || '');
     f.remind_days.value = d.remind_days; f.notes.value = d.notes || '';
+    f.company.value = d.company || ''; f.issued_by.value = d.issued_by || '';
+    f.renewal_fee.value = d.renewal_fee ?? ''; f.repeat_months.value = String(d.repeat_months || 0);
   } else if (f.category.value === 'company') {
-    f.holder.value = COMPANIES[0];
+    f.holder.value = COMPANIES[1];
   }
+  if (!d) f.company.value = COMPANIES[1];
+  f._extra = d ? Object.assign({}, d.extra || {}) : {};
+  if (renew && d.repeat_months) f._extra = Object.assign({}, d.extra || {});
+  document.getElementById('doc-extra').innerHTML = '';
+  applyType(false);
   document.getElementById('doc-title').textContent = renew ? `Renew: ${d.doc_type}` : d ? 'Edit document' : 'Add a document';
   document.getElementById('doc-sub').innerHTML = renew
     ? `Was valid until <strong>${fmtDate(d.expiry_date)}</strong>. Enter the new dates and upload the new copy; it replaces the old one.`
     : d && d.filename ? `Scan on file: <strong>${esc(d.filename)}</strong>. Choose a file only to replace it.` : '';
-  document.getElementById('doc-file-lbl').textContent = renew ? 'New scan (PDF, JPG or PNG)' : 'Scan (PDF, JPG or PNG)';
+  document.getElementById('doc-file-lbl').textContent = renew ? 'New scan (optional)' : 'Scan (optional)';
   document.getElementById('doc-save').textContent = renew ? 'Save renewal' : 'Save';
   aiNote(aiOn && !d ? 'Choose the scan first: the details are read from it.' : '');
   f.querySelectorAll('.ai-filled').forEach(x => x.classList.remove('ai-filled'));
@@ -200,6 +338,10 @@ document.getElementById('doc-form').addEventListener('submit', async e => {
   if (renew && !f.expiry_date.value) { toast('Enter the new expiry date', true); f.expiry_date.focus(); return; }
   const fd = new FormData(f);
   if (!f.file.files.length) fd.delete('file');
+  const extra = {};
+  document.querySelectorAll('#doc-extra input').forEach(i => { if (i.value.trim()) extra[i.dataset.k] = i.value.trim(); });
+  fd.append('extra', JSON.stringify(extra));
+  if (f.category.value === 'company') fd.set('holder', f.company.value);
   if (renew) fd.append('renew', 'true');
   const btn = document.getElementById('doc-save');
   btn.disabled = true;
@@ -224,6 +366,7 @@ function openFile(id) { withDownloadToken('preview', t => `/documents/${id}/file
 
 api('/documents/ai').then(r => { aiOn = r.enabled; }).catch(() => {});
 async function load() {
+  if (!TYPES.length) TYPES = await api('/documents/types');
   docs = await api('/documents/');
   render();
 }
@@ -232,6 +375,7 @@ async function load() {
     document.querySelector('.content').innerHTML = '<div class="panel"><p>Documents are for admins only.</p></div>';
     return;
   }
+  try { view = localStorage.getItem('docView') || 'person'; } catch (e) {}
   const g = new URLSearchParams(location.hash.slice(1)).get('group');
   if (GROUPS[g]) activeGroup = g;
   try { await load(); } catch (err) { toast('Could not load documents: ' + err.message, true); }
