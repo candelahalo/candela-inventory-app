@@ -33,6 +33,25 @@
     </div>
   </div>
 </div>
+<!-- New costing sheet -->
+<div id="ns-overlay" class="modal-overlay" onclick="if (event.target === this) closeNew()">
+  <div class="modal-card ns-card" role="dialog" aria-modal="true" aria-labelledby="ns-title">
+    <h2 id="ns-title">New costing sheet</h2>
+    <p class="modal-sub">For a new project a draft quotation is made; you add the items on the sheet. A project that already has a quotation opens its sheet.</p>
+    <div class="form-grid">
+      <div class="field span2"><label>Project</label><select id="ns-project" onchange="document.getElementById('ns-new').hidden = this.value !== 'new'"></select></div>
+    </div>
+    <div class="form-grid" id="ns-new">
+      <div class="field"><label>New project name</label><input id="ns-name" placeholder="e.g. FACES WESTFIELD KSA"></div>
+      <div class="field"><label>Client</label><input id="ns-client" list="cs-clients" placeholder="Type or pick a client"></div>
+      <div class="field"><label>Category</label><select id="ns-cat"><option value="retail">Retail</option><option value="residential">Residential</option></select></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeNew()">Cancel</button>
+      <button type="button" class="btn" id="ns-go" onclick="startNew()">Open costing sheet</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block script %}
@@ -49,7 +68,7 @@ const state = c => c.final ? '<span class="badge po-delivered">Final</span>'
 
 // ---------- costing sheet upload ----------
 let csFile = null, csProjects = null, csFixed = null, csClients = null, csLastGuess = null;
-const UPLOAD_BTN = '<button class="btn" onclick="openSheet()">Upload costing sheet</button>';
+const UPLOAD_BTN = '<button class="btn btn-ghost" onclick="openSheet()">Upload costing sheet</button><button class="btn" onclick="openNew()">+ New costing sheet</button>';
 async function openSheet(fixedId) {
   csFixed = fixedId || null; csFile = null;
   document.getElementById('cs-file').value = '';
@@ -168,7 +187,38 @@ function renderList(rows) {
           : `<span class="muted">Pending</span><div class="sub">${esc(pendingText(c))}</div>` },
       { key: 'st', label: 'Status', value: c => c.final ? 0 : 1 + c.warnings.length, render: state },
     ],
+    actions: c => c.quotation ? `<a class="btn btn-ghost btn-sm nowrap" href="/costing-sheet/${c.quotation.id}" title="Supplier prices, landed cost, margin">Costing sheet</a>`
+      : `<button class="btn btn-ghost btn-sm nowrap" title="Make a draft quotation and open its costing sheet" onclick="startFor(${c.project.id})">+ Costing sheet</button>`,
   });
+}
+
+// New costing sheet: an existing project, or a new project with a new quotation
+async function openNew() {
+  if (!csProjects) csProjects = (await api('/projects/')).sort((a, b) => a.name.localeCompare(b.name));
+  if (!csClients) {
+    csClients = await api('/customers/').catch(() => []);
+    document.getElementById('cs-clients').innerHTML = csClients.map(c => `<option value="${esc(c.company || c.name)}">`).join('');
+  }
+  document.getElementById('ns-project').innerHTML = '<option value="new">+ New project…</option>'
+    + csProjects.map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(p.project_number)}</option>`).join('');
+  document.getElementById('ns-project').value = 'new';
+  ['ns-name', 'ns-client'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('ns-new').hidden = false;
+  document.getElementById('ns-overlay').classList.add('open');
+  setTimeout(() => document.getElementById('ns-name').focus(), 50);
+}
+async function startFor(pid) {
+  try { const r = await api('/quote-costing/new', { method: 'POST', body: JSON.stringify({ project_id: pid }) }); location.href = '/costing-sheet/' + r.quotation_id; }
+  catch (err) { toast(err.message, true); }
+}
+function closeNew() { document.getElementById('ns-overlay').classList.remove('open'); }
+async function startNew() {
+  const pid = document.getElementById('ns-project').value, btn = document.getElementById('ns-go');
+  const body = pid === 'new' ? { new_name: document.getElementById('ns-name').value.trim(), new_client: document.getElementById('ns-client').value.trim(),
+    new_category: document.getElementById('ns-cat').value } : { project_id: +pid };
+  btn.disabled = true;
+  try { const r = await api('/quote-costing/new', { method: 'POST', body: JSON.stringify(body) }); location.href = '/costing-sheet/' + r.quotation_id; }
+  catch (err) { toast(err.message, true); btn.disabled = false; }
 }
 
 function renderProject(c) {

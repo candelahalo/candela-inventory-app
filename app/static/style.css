@@ -1574,3 +1574,11 @@ table.types-table .tt-remind { width: 64px; }
 .doc-div:hover { border-color: var(--amber); }
 .doc-div.active { border-color: var(--amber); background: #FBF3E4; color: var(--ink, #1f1d18); box-shadow: inset 0 -2px 0 var(--amber); }
 .doc-div-note { font-size: 12px; }
+.qc-legin { min-width: 46px; width: 54px; font-weight: 600; }
+.qc-qty { min-width: 56px; width: 64px; }
+.qc-pick { min-width: 170px; }
+.qc-new { color: var(--amber-deep); }
+.qc-add { margin-top: 10px; }
+.qc-empty { padding: 18px 6px !important; text-align: center; }
+.modal-card.ns-card { width: min(640px, calc(100vw - 32px)); max-width: none; }
+.ns-card .form-grid input, .ns-card .form-grid select { width: 100%; box-sizing: border-box; }

@@ -11,6 +11,7 @@ supplier and price back onto the quotation lines. An accepted quotation is
 locked for prices; its costs can still be filled in.
 """
 import io
+from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -93,8 +94,48 @@ def get_sheet(qid: int, db: Session = Depends(get_db), user: models.User = Depen
     return _out(db, _quote(db, qid))
 
 
+class NewSheetIn(BaseModel):
+    project_id: Optional[int] = None
+    new_name: str = ""
+    new_client: str = ""
+    new_category: str = "retail"
+
+
+@router.post("/new")
+def new_sheet(payload: NewSheetIn, db: Session = Depends(get_db), user: models.User = Depends(auth.require_admin)):
+    """Start a costing sheet: an existing project opens its quotation's sheet (or gets a
+    new draft quotation); a new project is made with a new draft quotation."""
+    from app import workflow
+    from app.routers.costing import _new_project
+    from app.routers.quotations import VALIDITY_DAYS, _fill_division_category, _next_quote_number
+    if payload.project_id:
+        project = db.get(models.Project, payload.project_id)
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+        gov = workflow.governing_quotation(project)
+        if gov is not None:
+            return {"quotation_id": gov.id, "created": False}
+    else:
+        project, _ = _new_project(db, payload.new_name, payload.new_client, payload.new_category, user.username)
+    q = models.Quotation(quote_number=_next_quote_number(db), customer_id=project.customer_id,
+                         valid_until=datetime.utcnow() + timedelta(days=VALIDITY_DAYS))
+    q.project = project
+    _fill_division_category(q, project, project.customer)
+    db.add(q)
+    db.flush()
+    log_activity(db, user.username, "quotation", q.id, q.quote_number, "created",
+                 f"from a costing sheet · {project.project_number}")
+    workflow.on_quotation_saved(db, q, user.username, created=True)
+    db.commit()
+    return {"quotation_id": q.id, "created": True}
+
+
 class LineIn(BaseModel):
-    id: int
+    id: Optional[int] = None          # empty: a new line
+    product_id: Optional[int] = None
+    name: str = ""
+    type_code: str = ""
+    qty: Optional[int] = None
     supplier: Optional[str] = None
     supplier_price: Optional[float] = None
     supplier_currency: Optional[str] = None
@@ -115,11 +156,38 @@ def save_sheet(qid: int, payload: SheetIn, db: Session = Depends(get_db),
     q = _quote(db, qid)
     locked = q.status == models.DocStatus.accepted
     items = {it.id: it for it in q.items}
-    cost_changed = price_changed = 0
+    cost_changed = price_changed = added = removed = 0
+    keep = {ln.id for ln in payload.lines if ln.id}
+    if not locked:  # lines taken off the sheet come off the quotation
+        for it in list(q.items):
+            if it.id not in keep:
+                q.items.remove(it)
+                removed += 1
+    elif keep != set(items):
+        raise HTTPException(status_code=400, detail="This quotation is accepted: lines can't be added or removed")
+    if not payload.lines:
+        raise HTTPException(status_code=400, detail="Add at least one line")
     for ln in payload.lines:
-        it = items.get(ln.id)
-        if it is None:
-            raise HTTPException(status_code=400, detail="A line is no longer on this quotation - reload the page")
+        if ln.id:
+            it = items.get(ln.id)
+            if it is None:
+                raise HTTPException(status_code=400, detail="A line is no longer on this quotation - reload the page")
+        else:
+            prod = db.get(models.Product, ln.product_id) if ln.product_id else None
+            if ln.product_id and prod is None:
+                raise HTTPException(status_code=400, detail="A product on the sheet no longer exists")
+            if prod is None and not ln.name.strip():
+                raise HTTPException(status_code=400, detail="Each new line needs a product or a name")
+            it = models.QuotationItem(product_id=prod.id if prod else None, quantity=1, unit_price=0.0, unit_cost=0.0,
+                                      description=(prod.spec_summary if prod else ln.name.strip()) or None)
+            q.items.append(it)
+            added += 1
+        if not locked:
+            if ln.qty is not None:
+                if ln.qty < 1 or ln.qty > 1_000_000:
+                    raise HTTPException(status_code=400, detail=f"{ln.type_code or ln.name or 'A line'}: quantity must be 1 or more")
+                it.quantity = ln.qty
+            it.type_code = ln.type_code.strip()[:64] or None
         for k, v, lo, hi in (("supplier price", ln.supplier_price, 0, 1e9), ("rate", ln.fx_rate, 0, 1000),
                              ("shipping %", ln.ship_pct, 0, 500), ("target margin %", ln.target_margin, 0, 99),
                              ("landed cost", ln.unit_cost, 0, 1e9), ("price", ln.unit_price, 0, 1e9)):
@@ -140,7 +208,8 @@ def save_sheet(qid: int, payload: SheetIn, db: Session = Depends(get_db),
         if not locked and ln.unit_price is not None and abs((it.unit_price or 0.0) - ln.unit_price) > 0.0005:
             it.unit_price, price_changed = round(ln.unit_price, 2), price_changed + 1
     log_activity(db, user.username, "quotation", q.id, q.quote_number, "costing sheet",
-                 f"{cost_changed} costs, {price_changed} prices updated")
+                 f"{cost_changed} costs, {price_changed} prices updated"
+                 + (f", {added} lines added" if added else "") + (f", {removed} removed" if removed else ""))
     db.commit()
     db.refresh(q)
     return {**_out(db, q), "cost_changed": cost_changed, "price_changed": price_changed}
