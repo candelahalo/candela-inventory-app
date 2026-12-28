@@ -1,0 +1,79 @@
+<!-- Add / edit a supplier (used on the list and on the supplier's page) -->
+<div id="sf-overlay" class="modal-overlay" onclick="if (event.target === this) closeSupplierForm()">
+  <div class="modal-card sf-card" role="dialog" aria-modal="true" aria-labelledby="sf-title">
+    <h2 id="sf-title">Add supplier</h2>
+    <form id="sf-form">
+      <input type="hidden" name="id">
+      <h3 class="sf-h">Supplier</h3>
+      <div class="form-grid">
+        <div class="field"><label>Name</label><input name="name" required placeholder="e.g. Quattrobi"></div>
+        <div class="field"><label>Brands</label><input name="brands" placeholder="e.g. Quattrobi, Prolicht"></div>
+        <div class="field"><label>Country</label><input name="country" placeholder="e.g. Italy"></div>
+        <div class="field"><label>Website</label><input name="website" placeholder="www…"></div>
+      </div>
+      <h3 class="sf-h">Contact</h3>
+      <div class="form-grid">
+        <div class="field"><label>Contact person</label><input name="contact_person"></div>
+        <div class="field"><label>Email</label><input name="email" type="email"></div>
+        <div class="field"><label>Phone</label><input name="phone"></div>
+        <div class="field span2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
+      </div>
+      <h3 class="sf-h">Trading terms</h3>
+      <div class="form-grid">
+        <div class="field"><label>Currency</label><select name="currency"><option value="">—</option><option>EUR</option><option>USD</option><option>AED</option><option>GBP</option><option>CNY</option></select></div>
+        <div class="field"><label>Incoterm</label><select name="incoterm"><option value="">—</option><option>EXW</option><option>FCA</option><option>FOB</option><option>CFR</option><option>CIF</option><option>DAP</option><option>DDP</option></select></div>
+        <div class="field"><label>Payment terms</label><input name="payment_terms" placeholder="e.g. 50% advance, 50% before dispatch"></div>
+        <div class="field"><label>Lead time</label><input name="lead_time" placeholder="e.g. 4–6 weeks ex-works"></div>
+      </div>
+      <div id="sf-bank">
+        <h3 class="sf-h">Bank details <span class="muted">admin only</span></h3>
+        <div class="form-grid">
+          <div class="field"><label>Bank</label><input name="bank_name"></div>
+          <div class="field"><label>Account name</label><input name="account_name"></div>
+          <div class="field"><label>IBAN</label><input name="iban" class="mono"></div>
+          <div class="field"><label>SWIFT / BIC</label><input name="swift" class="mono"></div>
+        </div>
+      </div>
+      <div class="form-grid"><div class="field span2"><label>Notes</label><textarea name="notes" rows="2"></textarea></div></div>
+      <label class="chk" id="sf-rename" style="display:none;"><input type="checkbox" name="rename_everywhere" checked> Also rename it on its products and orders</label>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" onclick="closeSupplierForm()">Cancel</button>
+        <button type="submit" class="btn" id="sf-save">Save supplier</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+let onSupplierSaved = null, sfOldName = '';
+function setSupplierFormAdmin(admin) { document.getElementById('sf-bank').style.display = admin ? '' : 'none'; }
+function openSupplierForm(s) {
+  const f = document.getElementById('sf-form');
+  f.reset();
+  document.getElementById('sf-title').textContent = s ? 'Edit ' + s.name : 'Add supplier';
+  f.id.value = s ? s.id : '';
+  sfOldName = s ? s.name : '';
+  ['name', 'brands', 'country', 'website', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+   'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { if (s && f[k]) f[k].value = s[k] || ''; });
+  document.getElementById('sf-rename').style.display = 'none';
+  document.getElementById('sf-overlay').classList.add('open');
+  setTimeout(() => f.name.focus(), 50);
+}
+function closeSupplierForm() { document.getElementById('sf-overlay').classList.remove('open'); }
+document.getElementById('sf-form').name.addEventListener('input', e => {
+  document.getElementById('sf-rename').style.display = sfOldName && e.target.value.trim() !== sfOldName ? '' : 'none';
+});
+document.getElementById('sf-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, body = {};
+  ['name', 'brands', 'country', 'website', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+   'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { body[k] = f[k].value; });
+  body.rename_everywhere = f.rename_everywhere.checked;
+  const btn = document.getElementById('sf-save'); btn.disabled = true;
+  try {
+    const r = await api(f.id.value ? '/suppliers/' + f.id.value : '/suppliers/', { method: f.id.value ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    closeSupplierForm(); toast('Supplier saved');
+    if (onSupplierSaved) onSupplierSaved(r);
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});
+</script>

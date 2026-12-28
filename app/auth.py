@@ -29,7 +29,10 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
 # Every screen in the app. A user's permissions are a subset of these.
 ALL_SCREENS = ["dashboard", "projects", "quotations", "orders", "stock", "products",
-               "customers", "costing", "documents", "activity", "settings"]
+               "customers", "suppliers", "costing", "documents", "activity", "settings"]
+
+# Open to every staff member, whatever their permissions (costs and bank details inside stay admin only)
+ALL_STAFF_SCREENS = ("suppliers",)
 
 # Profit and staff papers: admins only, whatever a user's permissions say
 ADMIN_SCREENS = ("costing", "documents")
@@ -76,8 +79,10 @@ def screens_for(user: "models.User") -> list:
     if user.role == "admin":
         return ALL_SCREENS
     if user.permissions:
-        return [s for s in user.permissions.split(",") if s in ALL_SCREENS and s not in ADMIN_SCREENS]
-    return ROLE_DEFAULTS.get(user.role, [])
+        own = [s for s in user.permissions.split(",") if s in ALL_SCREENS and s not in ADMIN_SCREENS]
+    else:
+        own = list(ROLE_DEFAULTS.get(user.role, []))
+    return own + [s for s in ALL_STAFF_SCREENS if s not in own]
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):

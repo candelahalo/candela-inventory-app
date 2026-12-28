@@ -728,3 +728,49 @@ class CompanyDocument(Base):
     updated_by = Column(String(80))
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+
+class Supplier(Base):
+    """A supplier: contact, trading terms and bank details. Products and orders
+    keep the supplier's name as text; they're matched to it by name."""
+    __tablename__ = "suppliers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False, unique=True, index=True)
+    contact_person = Column(String(255))
+    email = Column(String(255))
+    phone = Column(String(80))
+    country = Column(String(80))
+    website = Column(String(255))
+    address = Column(Text)
+    brands = Column(Text)           # brands they make or sell, comma separated
+    currency = Column(String(3))
+    payment_terms = Column(String(255))
+    lead_time = Column(String(120))
+    incoterm = Column(String(40))
+    bank_name = Column(String(255))
+    account_name = Column(String(255))
+    iban = Column(String(60))
+    swift = Column(String(20))
+    notes = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    documents = relationship("SupplierDocument", back_populates="supplier", cascade="all, delete-orphan",
+                             order_by="SupplierDocument.uploaded_at.desc()")
+
+
+class SupplierDocument(Base):
+    """A price list, catalogue or agreement kept with a supplier."""
+    __tablename__ = "supplier_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(255))
+    filename = Column(String(255), nullable=False)
+    file_path = Column(String(255), nullable=False)
+    uploaded_by = Column(String(80))
+    uploaded_at = Column(DateTime, default=datetime.utcnow)
+
+    supplier = relationship("Supplier", back_populates="documents")

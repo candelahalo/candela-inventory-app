@@ -1608,3 +1608,12 @@ table.types-table .tt-remind { width: 64px; }
 /* Retail / Residential: the top tab row on list pages */
 .tabs.cat-tabs { margin-bottom: 8px; }
 .tabs.cat-tabs .tab { font-size: 15px; font-weight: 600; padding-top: 8px; padding-bottom: 10px; }
+/* Suppliers */
+.modal-card.sf-card { width: min(760px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 40px); overflow: auto; }
+.sf-h { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.sf-h .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.sd-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.sd-box { margin: 0; }
+.sd-box h3 { font-size: 14px; margin: 0 0 6px; }
+.sd-up { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.sd-up-title { min-width: 240px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Supplier{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 id="sd-name">Supplier</h1>
+    <p id="sd-sub"></p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-ghost" href="/suppliers">← All suppliers</a>
+    <button class="btn btn-ghost" id="sd-del" style="display:none;" onclick="deleteSupplier()">Delete</button>
+    <button class="btn" onclick="openSupplierForm(S)">Edit</button>
+  </div>
+</div>
+
+<div class="kpis" id="sd-kpis"></div>
+<div class="sd-info" id="sd-info"></div>
+
+<div class="tabs" id="sd-tabs" role="tablist"></div>
+<div class="panel"><div id="sd-body"></div></div>
+
+{% include "_supplier_form.html" %}
+{% endblock %}
+
+{% block script %}
+<script>
+const SID = {{ supplier_id }};
+let S = null, isAdmin = false, tab = 'orders';
+const esc = s => escHtml(s == null ? '' : s);
+
+function infoBox(title, rows) {
+  const body = rows.filter(r => r[1]).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+  return `<div class="panel sd-box"><h3>${title}</h3>${body ? `<table class="kv">${body}</table>` : '<p class="muted">Not filled in yet. Use Edit.</p>'}</div>`;
+}
+
+function render() {
+  document.getElementById('sd-name').textContent = S.name;
+  document.getElementById('sd-sub').textContent = [S.brands, S.country].filter(Boolean).join(' · ') || 'Supplier';
+  document.getElementById('sd-del').style.display = isAdmin ? '' : 'none';
+  const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
+  document.getElementById('sd-kpis').innerHTML = kpi(S.orders, 'Orders') + kpi(S.open_orders, 'Open orders')
+    + (isAdmin ? kpi(fmtNum(S.spend_year || 0, 2), `AED spent in ${new Date().getFullYear()}`) : '')
+    + kpi(S.products, 'Products');
+  const web = S.website ? `<a href="${/^https?:/.test(S.website) ? esc(S.website) : 'https://' + esc(S.website)}" target="_blank" rel="noopener">${esc(S.website)}</a>` : '';
+  document.getElementById('sd-info').innerHTML =
+    infoBox('Contact', [['Person', esc(S.contact_person)], ['Email', S.email ? `<a href="mailto:${esc(S.email)}">${esc(S.email)}</a>` : ''],
+      ['Phone', esc(S.phone)], ['Website', web], ['Address', esc(S.address).replace(/\n/g, '<br>')]])
+    + infoBox('Trading terms', [['Currency', esc(S.currency)], ['Incoterm', esc(S.incoterm)], ['Payment', esc(S.payment_terms)],
+      ['Lead time', esc(S.lead_time)], ['Notes', esc(S.notes).replace(/\n/g, '<br>')]])
+    + (isAdmin ? infoBox('Bank details', [['Bank', esc(S.bank_name)], ['Account', esc(S.account_name)],
+      ['IBAN', S.iban ? `<span class="mono">${esc(S.iban)}</span>` : ''], ['SWIFT', S.swift ? `<span class="mono">${esc(S.swift)}</span>` : '']]) : '');
+  const tabs = [['orders', 'Orders', S.order_list.length], ['products', 'Products', S.product_list.length], ['documents', 'Documents', S.documents.length]];
+  document.getElementById('sd-tabs').innerHTML = tabs.map(([k, l, n]) =>
+    `<button type="button" class="tab${k === tab ? ' active' : ''}" onclick="setTab('${k}')">${l} <span class="tab-count">${n}</span></button>`).join('');
+  ({ orders: renderOrders, products: renderProducts, documents: renderDocs })[tab]();
+}
+function setTab(k) { tab = k; render(); }
+
+function renderOrders() {
+  DataTable.render({
+    containerId: 'sd-body', storageKey: 'supplier-orders', rows: S.order_list,
+    emptyMessage: 'No orders to this supplier yet.',
+    columns: [
+      { key: 'po', label: 'PO #', value: o => o.po_number, render: o => `<a class="panel-link" href="/orders?open=${o.id}">${esc(o.po_number)}</a>` },
+      { key: 'date', label: 'Ordered', value: o => o.order_date || '', render: o => o.order_date ? fmtDate(o.order_date) : '<span class="muted">draft</span>' },
+      { key: 'proj', label: 'Project', value: o => o.project || '', render: o => o.project_id ? `<a href="/projects/view/${o.project_id}">${esc(o.project)}</a>` : '<span class="muted">Stock</span>' },
+      { key: 'st', label: 'Status', value: o => o.status, render: o => `<span class="badge">${esc(o.status)}</span>` },
+      ...(isAdmin ? [{ key: 'tot', label: 'Value', numeric: true, value: o => o.total_aed ?? o.total,
+        render: o => `${esc(o.currency)} ${fmtNum(o.total, 2)}${o.currency !== 'AED' && o.total_aed != null ? `<div class="sub">AED ${fmtNum(o.total_aed, 2)}</div>` : ''}` }] : []),
+    ],
+  });
+}
+
+function renderProducts() {
+  DataTable.render({
+    containerId: 'sd-body', storageKey: 'supplier-products', rows: S.product_list,
+    emptyMessage: 'No products have this supplier yet. Set the Supplier on a product to link it.',
+    columns: [
+      { key: 'name', label: 'Product', value: p => p.name, render: p => `<a class="panel-link" href="/products/view/${p.id}">${esc(p.name)}</a><div class="sub">${esc(p.sku)}</div>` },
+      { key: 'cat', label: 'Category', value: p => p.category || '', render: p => esc(p.category || '—') },
+      { key: 'brand', label: 'Brand', value: p => p.brand || '', render: p => esc(p.brand || '—') },
+      ...(isAdmin ? [
+        { key: 'cost', label: 'Supplier price', numeric: true, value: p => p.cost_amount || 0, render: p => p.cost_amount ? `${esc(p.cost_currency || '')} ${fmtNum(p.cost_amount, 2)}` : '—' },
+        { key: 'landed', label: 'Landed (AED)', numeric: true, value: p => p.cost_price || 0, render: p => p.cost_price ? fmtNum(p.cost_price, 2) : '—' },
+        { key: 'sell', label: 'Selling (AED)', numeric: true, value: p => p.selling_price || 0, render: p => p.selling_price ? fmtNum(p.selling_price, 2) : '—' }] : []),
+    ],
+  });
+}
+
+function renderDocs() {
+  document.getElementById('sd-body').innerHTML = `
+    <form id="sd-up" class="sd-up">
+      <input name="title" placeholder="Title, e.g. Price list 2027" class="sd-up-title">
+      <input name="file" type="file" required accept=".pdf,.xlsx,.xls,.docx,.jpg,.jpeg,.png">
+      <button class="btn btn-sm" type="submit">Upload</button>
+    </form>
+    ${S.documents.length ? `<table class="kv sd-docs">${S.documents.map(d => `<tr>
+      <td><a href="#" class="po-file" onclick="openDoc(${d.id}); return false;">📎 ${esc(d.title)}</a>${d.title !== d.filename ? `<div class="sub">${esc(d.filename)}</div>` : ''}</td>
+      <td class="sub">${d.uploaded_at ? fmtDate(d.uploaded_at) : ''}${d.uploaded_by ? ' · ' + esc(d.uploaded_by) : ''}</td>
+      <td style="text-align:right"><button class="btn btn-ghost btn-sm btn-danger" onclick="deleteDoc(${d.id})">Remove</button></td></tr>`).join('')}</table>`
+      : '<p class="muted">No documents yet. Upload price lists, catalogues or agreements (PDF, Excel, Word, photos).</p>'}`;
+  document.getElementById('sd-up').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const res = await fetch(`/suppliers/${SID}/documents`, { method: 'POST', headers: authHeaders(), body: fd });
+      if (res.status === 401) { signOut(); return; }
+      if (!res.ok) { const r = await res.json().catch(() => ({})); throw new Error(r.detail || 'Upload failed'); }
+      toast('Document uploaded'); await load();
+    } catch (err) { toast(err.message, true); }
+  });
+}
+function openDoc(id) { withDownloadToken('preview', t => `/suppliers/${SID}/documents/${id}/file?token=${t}`); }
+async function deleteDoc(id) {
+  if (!confirm('Remove this document?')) return;
+  try { await api(`/suppliers/${SID}/documents/${id}`, { method: 'DELETE' }); toast('Removed'); await load(); }
+  catch (err) { toast(err.message, true); }
+}
+async function deleteSupplier() {
+  if (!confirm(`Delete ${S.name}? Its products and orders keep the name; its documents are removed.`)) return;
+  try { await api('/suppliers/' + SID, { method: 'DELETE' }); location.href = '/suppliers'; }
+  catch (err) { toast(err.message, true); }
+}
+
+async function load() {
+  try { S = await api('/suppliers/' + SID); render(); }
+  catch (err) { document.getElementById('sd-body').innerHTML = `<p>${esc(err.message)}</p>`; }
+}
+onSupplierSaved = r => { S = r; render(); };
+(async () => { const s = getSession(); isAdmin = !!(s && s.role === 'admin'); setSupplierFormAdmin(isAdmin); load(); })();
+</script>
+{% endblock %}

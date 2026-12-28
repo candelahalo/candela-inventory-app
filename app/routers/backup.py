@@ -34,6 +34,8 @@ BACKUP_TABLES = [
     ("datasheets", models.Datasheet),
     ("activity_log", models.ActivityLog),
     ("company_documents", models.CompanyDocument),
+    ("suppliers", models.Supplier),
+    ("supplier_documents", models.SupplierDocument),
 ]
 
 

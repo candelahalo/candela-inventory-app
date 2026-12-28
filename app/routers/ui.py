@@ -92,6 +92,16 @@ def ui_import(request: Request):
     return templates.TemplateResponse("import.html", {"request": request, "active": "settings"})
 
 
+@router.get("/suppliers")
+def ui_suppliers(request: Request):
+    return templates.TemplateResponse("suppliers.html", {"request": request, "active": "suppliers"})
+
+
+@router.get("/suppliers/view/{supplier_id}")
+def ui_supplier_view(supplier_id: int, request: Request):
+    return templates.TemplateResponse("supplier_detail.html", {"request": request, "active": "suppliers", "supplier_id": supplier_id})
+
+
 @router.get("/documents")
 def ui_documents(request: Request):
     return templates.TemplateResponse("documents.html", {"request": request, "active": "documents"})
