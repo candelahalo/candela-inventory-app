@@ -158,6 +158,7 @@
       <h2 id="lp-title">Preview</h2>
       <div class="lp-actions">
         <button type="button" class="btn btn-ghost btn-sm" onclick="openLayoutTab()">Open in new tab</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="downloadLayout()" title="Download the PDF in the layout shown">Download PDF</button>
         <button type="button" class="btn btn-sm" id="lp-use" onclick="useLayout()">Use this layout</button>
         <button type="button" class="btn btn-ghost btn-sm btn-x" onclick="closeLayoutPreview()" title="Close">×</button>
       </div>
@@ -1374,6 +1375,9 @@ async function useLayout() {
     lpSaved = lpLayout; showLayout(lpLayout);
     toast('Layout saved for this quotation');
   } catch (err) { toast(err.message, true); }
+}
+function downloadLayout() {
+  withDownloadToken('download', t => `/quotations/${lpId}/pdf?token=${t}&layout=${lpLayout || 'classic'}`);
 }
 function openLayoutTab() { downloadDoc(lpId, 'preview', lpLayout || 'classic'); }
 function closeLayoutPreview() { document.getElementById('lp-overlay').classList.remove('open'); document.getElementById('lp-frame').src = 'about:blank'; }
