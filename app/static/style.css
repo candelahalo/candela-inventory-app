@@ -1596,3 +1596,11 @@ table.types-table .tt-remind { width: 64px; }
 .li-disc-wrap { display: flex; gap: 4px; }
 .li-disc-wrap .li-disc { min-width: 0; flex: 1; }
 .li-disc-wrap .li-disc-mode { width: 60px; flex: none; padding-left: 6px; padding-right: 2px; }
+/* Quotations: preview in each layout */
+.modal-card.lp-card { width: min(1100px, calc(100vw - 32px)); max-width: none; height: calc(100vh - 40px); display: flex; flex-direction: column; padding-bottom: 12px; }
+.lp-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.lp-head h2 { margin: 0; }
+.lp-actions { display: flex; gap: 8px; align-items: center; }
+.lp-tabs { margin: 10px 0 8px; }
+.lp-cur { color: var(--muted); font-weight: 400; font-size: 12px; }
+.lp-frame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #f2f2f2; }

@@ -151,6 +151,21 @@
   <div class="bulk-bar" id="bulk-bar" hidden></div>
   <div id="quotations-table"></div>
 </div>
+<!-- Preview in each layout -->
+<div id="lp-overlay" class="modal-overlay" onclick="if (event.target === this) closeLayoutPreview()">
+  <div class="modal-card lp-card" role="dialog" aria-modal="true" aria-labelledby="lp-title">
+    <div class="lp-head">
+      <h2 id="lp-title">Preview</h2>
+      <div class="lp-actions">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openLayoutTab()">Open in new tab</button>
+        <button type="button" class="btn btn-sm" id="lp-use" onclick="useLayout()">Use this layout</button>
+        <button type="button" class="btn btn-ghost btn-sm btn-x" onclick="closeLayoutPreview()" title="Close">×</button>
+      </div>
+    </div>
+    <div class="tabs lp-tabs" id="lp-tabs"></div>
+    <iframe id="lp-frame" class="lp-frame" title="Quotation PDF"></iframe>
+  </div>
+</div>
 {% endblock %}
 
 {% block script %}
@@ -1195,7 +1210,7 @@ async function loadQuotations() {
       () => { DataTable.clearSelection('quotations'); loadQuotations(); }) },
     actions: q => `
       <button class="btn btn-ghost btn-sm" onclick="editQuotation(${q.id})">${q.status === 'accepted' ? 'Open' : 'Edit'}</button>
-      <button class="btn btn-ghost btn-sm" title="Open the quotation PDF in a new tab (download or print it from there)" onclick="downloadDoc(${q.id}, 'preview')">Preview</button>
+      <button class="btn btn-ghost btn-sm" title="Preview the PDF; switch between layouts" onclick="openLayoutPreview(${q.id})">Preview</button>
       ${isAdmin ? `<a class="btn btn-ghost btn-sm" title="Costing sheet: supplier prices, landed cost, margin" href="/costing-sheet/${q.id}">Costing</a>` : ''}
       <button class="btn btn-ghost btn-sm btn-danger btn-x" title="Delete this quotation" onclick="deleteQuotation(${q.id}, '${q.quote_number}')">×</button>
     `,
@@ -1328,10 +1343,45 @@ function proposalPdf(id) {
 }
 
 // kind: 'preview' (PDF in a new tab), 'pdf' or 'excel' (downloads).
-function downloadDoc(id, kind) {
+// Preview a quotation in each PDF layout, and keep the one you like
+const LAYOUTS = [['', 'Classic'], ['mixed', 'Classic + Detailed'], ['detailed', 'Detailed']];
+let lpId = null, lpLayout = '', lpSaved = '';
+async function openLayoutPreview(id) {
+  const q = quotesCache.find(x => x.id === id) || {};
+  lpId = id; lpSaved = q.pdf_layout || ''; lpLayout = lpSaved;
+  document.getElementById('lp-title').textContent = 'Preview · ' + (q.quote_number || '');
+  document.getElementById('lp-overlay').classList.add('open');
+  showLayout(lpLayout);
+}
+async function showLayout(layout) {
+  lpLayout = layout;
+  document.getElementById('lp-tabs').innerHTML = LAYOUTS.map(([k, l]) =>
+    `<button type="button" class="tab${k === layout ? ' active' : ''}" onclick="showLayout('${k}')">${l}${k === lpSaved ? ' <span class="lp-cur">· current</span>' : ''}</button>`).join('');
+  const use = document.getElementById('lp-use');
+  use.disabled = layout === lpSaved; use.textContent = layout === lpSaved ? 'This is the quote’s layout' : 'Use this layout';
+  const frame = document.getElementById('lp-frame');
+  frame.src = 'about:blank';
+  try {
+    const r = await api('/auth/download-token', { method: 'POST' });
+    if (lpLayout !== layout) return;  // another tab was clicked meanwhile
+    frame.src = `/quotations/${lpId}/pdf?token=${encodeURIComponent(r.token)}&preview=1&layout=${layout || 'classic'}#view=FitH`;
+  } catch (err) { toast(err.message, true); }
+}
+async function useLayout() {
+  try {
+    await api(`/quotations/${lpId}/layout`, { method: 'PUT', body: JSON.stringify({ layout: lpLayout || null }) });
+    const q = quotesCache.find(x => x.id === lpId); if (q) q.pdf_layout = lpLayout || null;
+    lpSaved = lpLayout; showLayout(lpLayout);
+    toast('Layout saved for this quotation');
+  } catch (err) { toast(err.message, true); }
+}
+function openLayoutTab() { downloadDoc(lpId, 'preview', lpLayout || 'classic'); }
+function closeLayoutPreview() { document.getElementById('lp-overlay').classList.remove('open'); document.getElementById('lp-frame').src = 'about:blank'; }
+
+function downloadDoc(id, kind, layout) {
   const preview = kind === 'preview';
   return withDownloadToken(preview ? 'preview' : kind, token =>
-    `/quotations/${id}/${preview ? 'pdf' : kind}?token=${token}${preview ? '&preview=1' : ''}`);
+    `/quotations/${id}/${preview ? 'pdf' : kind}?token=${token}${preview ? '&preview=1' : ''}${preview && layout ? '&layout=' + layout : ''}`);
 }
 
 async function bulkDeleteQuotations(ids) {

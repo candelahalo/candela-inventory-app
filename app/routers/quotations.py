@@ -1,5 +1,6 @@
 import io
 from typing import List, Optional
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import StreamingResponse
 from fastapi.templating import Jinja2Templates
@@ -298,6 +299,25 @@ def put_company_details(payload: dict, db: Session = Depends(get_db), current: m
     log_activity(db, current.username, "settings", None, "Company details", "updated")
     db.commit()
     return get_company_details(db, current)
+
+
+class LayoutIn(BaseModel):
+    layout: Optional[str] = None
+
+
+@router.put("/{quotation_id}/layout")
+def set_layout(quotation_id: int, payload: LayoutIn, db: Session = Depends(get_db),
+               current: models.User = Depends(auth.get_current_user)):
+    """Choose the PDF layout only; nothing else on the quotation changes."""
+    q = db.query(models.Quotation).get(quotation_id)
+    if not q:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    if payload.layout not in (None, "", "classic", "mixed", "detailed"):
+        raise HTTPException(status_code=400, detail="Layout: classic, mixed or detailed")
+    q.pdf_layout = payload.layout if payload.layout in ("mixed", "detailed") else None
+    log_activity(db, current.username, "quotation", q.id, q.quote_number, "layout", q.pdf_layout or "classic")
+    db.commit()
+    return {"pdf_layout": q.pdf_layout}
 
 
 @router.get("/{quotation_id}/proposal-settings")
@@ -695,16 +715,18 @@ def revise_quotation(quotation_id: int, db: Session = Depends(get_db), current: 
 
 
 @download_router.get("/{quotation_id}/pdf")
-def quotation_pdf(quotation_id: int, token: str = Query(...), preview: bool = False, db: Session = Depends(get_db)):
+def quotation_pdf(quotation_id: int, token: str = Query(...), preview: bool = False,
+                  layout: Optional[str] = None, db: Session = Depends(get_db)):
+    """layout (classic / mixed / detailed) previews the PDF in that layout without saving it."""
     auth.get_download_user_from_token(token, db)
     quotation = db.query(models.Quotation).get(quotation_id)
     if not quotation:
         raise HTTPException(status_code=404, detail="Quotation not found")
-    return _quotation_pdf_response(quotation, db, inline=preview)
+    return _quotation_pdf_response(quotation, db, inline=preview, layout=layout)
 
 
-def _quotation_pdf_response(quotation, db: Session, inline: bool = False, items_only: bool = False):
-    pdf_bytes = _quotation_pdf_bytes(quotation, db, items_only)
+def _quotation_pdf_response(quotation, db: Session, inline: bool = False, items_only: bool = False, layout: Optional[str] = None):
+    pdf_bytes = _quotation_pdf_bytes(quotation, db, items_only, layout_override=layout)
     filename = f"{quotation.quote_number.replace('/', '-')}.pdf"
     # inline opens it in the browser's PDF viewer instead of downloading
     disposition = "inline" if inline else "attachment"
@@ -744,13 +766,14 @@ def _legend_groups(quotation):
     return groups
 
 
-def _quotation_pdf_bytes(quotation, db: Session, items_only: bool = False):
+def _quotation_pdf_bytes(quotation, db: Session, items_only: bool = False, layout_override: Optional[str] = None):
     # The product name in the document links straight to its datasheet
     datasheet_links = _datasheet_links(quotation, db)
 
     from app.entity import details, for_quotation
     ent = for_quotation(quotation)
-    layout = quotation.pdf_layout if quotation.pdf_layout in ("detailed", "mixed") and not items_only else None
+    chosen = quotation.pdf_layout if layout_override is None else layout_override
+    layout = chosen if chosen in ("detailed", "mixed") and not items_only else None
     detailed = bool(layout)
     html_str = templates.get_template(f"quotation_pdf_{layout}.html" if layout else "quotation_pdf.html").render(
         {"q": quotation, "request": None, "datasheet_links": datasheet_links, "items_only": items_only,
