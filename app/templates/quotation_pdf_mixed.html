@@ -11,7 +11,7 @@
 
   @page {
     size: A4;
-    margin: 26mm 20mm 34mm 20mm;
+    margin: 26mm 20mm 22mm 20mm;
     @top-right {
       content: "{{ q.quote_number }}";
       font-family: 'Inter', sans-serif;
@@ -27,12 +27,22 @@
       text-transform: uppercase;
       color: #8a8a8a;
     }
-    @bottom-center { content: element(pagefoot); width: 100%; }
+    @bottom-center {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: 'Inter', sans-serif;
+      font-size: 8px;
+      color: #8a8a8a;
+    }
   }
   @page :first {
     @top-right { content: ""; }
     @top-left { content: ""; }
-    @bottom-center { content: element(pagefoot); width: 100%; }
+    @bottom-center {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: 'Inter', sans-serif;
+      font-size: 8px;
+      color: #8a8a8a;
+    }
   }
 
   * { box-sizing: border-box; }
@@ -153,7 +163,7 @@
   .item-spec { color: #4d4d4d; font-size: 8.4px; line-height: 1.5; }
   .item-runs { color: #1d1d1b; font-weight: 600; margin-top: 2px; }
 
-  /* the cover fits above the footer */
+  /* a compact cover */
   .cover-brand { margin-bottom: 30px; }
   .cover-subject { margin-bottom: 22px; }
   .cover-meta-grid { gap: 14px 40px; padding: 16px 0; margin-bottom: 22px; }
@@ -161,15 +171,6 @@
   .terms-grid { row-gap: 6px; margin-bottom: 20px; }
   .cover-closing { margin-bottom: 18px; }
   .signoff-line { margin-top: 34px; }
-
-  /* ---------- Company footer, every page ---------- */
-  .pagefoot { position: running(pagefoot); border-top: 0.75px solid #cfcfcf; padding-top: 7px; display: flex; gap: 6mm; font-size: 7.4px; line-height: 1.6; color: #4d4d4d; }
-  .pagefoot .col { flex: 1; }
-  .pagefoot .col.web { flex: 1.1; text-align: right; }
-  .pagefoot .web-url { font-size: 9.5px; letter-spacing: 0.08em; color: #1d1d1b; font-weight: 600; }
-  .pagefoot .k { color: #8a8a8a; text-transform: uppercase; letter-spacing: 0.06em; font-size: 6.8px; }
-  .pagefoot .pg { margin-top: 8px; color: #8a8a8a; }
-  .pagefoot .pg::after { content: "Page " counter(page) " of " counter(pages); }
 
   /* ---------- Items grouped by legend ---------- */
   tr.grp-head td { padding: 12px 7px 4px; border-bottom: 0.75px solid #d6d6d6; }
@@ -204,30 +205,6 @@
 </style>
 </head>
 <body>
-<div class="pagefoot">
-  <div class="col">
-    <strong>{{ ent.name }}</strong><br>
-    {% if ent.address %}{{ ent.address|replace('\n', '<br>')|safe }}<br>{% endif %}
-    {% if ent.trn %}TRN {{ ent.trn }}{% endif %}
-  </div>
-  <div class="col">
-    {% if ent.phone %}T {{ ent.phone }}<br>{% endif %}
-    {% if ent.email %}E {{ ent.email }}<br>{% endif %}
-  </div>
-  <div class="col">
-    {% if ent.iban or ent.bank_name %}
-    <span class="k">Bank details</span><br>
-    {% if ent.bank_name %}{{ ent.bank_name }}<br>{% endif %}
-    {% if ent.account_name %}{{ ent.account_name }}<br>{% endif %}
-    {% if ent.iban %}IBAN {{ ent.iban }}<br>{% endif %}
-    {% if ent.swift %}SWIFT {{ ent.swift }}{% endif %}
-    {% endif %}
-  </div>
-  <div class="col web">
-    {% if ent.website %}<div class="web-url">{{ ent.website|upper }}</div>{% endif %}
-    <div class="pg"></div>
-  </div>
-</div>
 
 {% if not items_only %}
 <!-- ===== COVER PAGE ===== -->
