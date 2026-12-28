@@ -138,6 +138,7 @@
   </form>
 </div>
 
+<div class="tabs cat-tabs" id="cat-tabs" role="tablist"></div>
 <div class="tabs" id="status-tabs" role="tablist">
   <button type="button" class="tab" data-st="all">All <span class="tab-count" id="qc-all">0</span></button>
   <button type="button" class="tab" data-st="draft">Draft <span class="tab-count" id="qc-draft">0</span></button>
@@ -1239,10 +1240,15 @@ function renderClassChips(inStatus) {
       v === 'all' ? allLabel : v === 'unset' ? 'Not set' : labels[v],
       inStatus.filter(q => matchClass(q[kind], v)).length, v === active)).join('');
   };
-  document.getElementById('class-chips').innerHTML =
-    group('division', DIVISION_LABELS, activeDivision, 'All divisions')
-    + '<span class="chip-sep" aria-hidden="true"></span>'
-    + group('category', CATEGORY_LABELS, activeCategory, 'All categories');
+  document.getElementById('class-chips').innerHTML = group('division', DIVISION_LABELS, activeDivision, 'All divisions');
+  // Retail / Residential as big tabs, counted across all statuses
+  const unsetCat = quotesCache.filter(q => !q.category).length;
+  const cats = ['retail', 'residential', 'all', ...(unsetCat || activeCategory === 'unset' ? ['unset'] : [])];
+  document.getElementById('cat-tabs').innerHTML = cats.map(c => {
+    const n = quotesCache.filter(q => matchClass(q.category, c)).length, on = c === activeCategory;
+    return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}"
+      onclick="setQuoteFilter('category', '${c}')">${c === 'all' ? 'All' : c === 'unset' ? 'Category not set' : CATEGORY_LABELS[c]} <span class="tab-count">${n}</span></button>`;
+  }).join('');
 }
 
 function renderStatusTabs() {

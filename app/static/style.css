@@ -1604,3 +1604,7 @@ table.types-table .tt-remind { width: 64px; }
 .lp-tabs { margin: 10px 0 8px; }
 .lp-cur { color: var(--muted); font-weight: 400; font-size: 12px; }
 .lp-frame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #f2f2f2; }
+
+/* Retail / Residential: the top tab row on list pages */
+.tabs.cat-tabs { margin-bottom: 8px; }
+.tabs.cat-tabs .tab { font-size: 15px; font-weight: 600; padding-top: 8px; padding-bottom: 10px; }

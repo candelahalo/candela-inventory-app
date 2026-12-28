@@ -108,6 +108,7 @@
 </div>
 
 <div id="no-panel"></div>
+<div class="tabs cat-tabs" id="cat-tabs" role="tablist"></div>
 <div class="tabs-row">
   <div class="tabs" id="status-tabs" role="tablist"></div>
   <div class="seg" id="group-by" role="group" aria-label="Group orders by">
@@ -405,9 +406,21 @@ async function poDelete(k, id, name) {
 }
 function poView(id) { withDownloadToken('preview', t => `/orders/client-po/files/${id}?token=${t}`); }
 
+// Retail / Residential by the order's project (stock orders show under All)
+let ordersCat = 'all';
+try { ordersCat = localStorage.getItem('ordersCat') || 'all'; } catch (e) {}
+const projCat = id => ((projectsCache.find(p => p.id === id) || {}).category || '');
+const inOrdersCat = o => ordersCat === 'all' || projCat(o.project_id) === ordersCat;
+function setOrdersCat(k) { ordersCat = k; try { localStorage.setItem('ordersCat', k); } catch (e) {} renderOrders(); }
+
 function renderOrders() {
+  document.getElementById('cat-tabs').innerHTML = [['retail', 'Retail'], ['residential', 'Residential'], ['all', 'All']].map(([k, l]) => {
+    const n = ordersCache.filter(o => k === 'all' || projCat(o.project_id) === k).length, on = k === ordersCat;
+    return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}" onclick="setOrdersCat('${k}')">${l} <span class="tab-count">${n}</span></button>`;
+  }).join('');
+  const inCat = ordersCache.filter(inOrdersCat);
   document.getElementById('status-tabs').innerHTML = TABS.map(([key, label, fn]) => {
-    const n = ordersCache.filter(fn).length;
+    const n = inCat.filter(fn).length;
     if ((key === 'late' || key === 'cancelled') && !n && activeTab !== key) return '';
     const on = key === activeTab;
     return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}" data-tab="${key}"
@@ -416,13 +429,13 @@ function renderOrders() {
   renderNotOrdered();
   document.querySelectorAll('#group-by button').forEach(b => b.classList.toggle('on', b.dataset.g === groupBy));
   const fn = (TABS.find(t => t[0] === activeTab) || TABS[0])[2];
-  const rows = ordersCache.filter(fn);
+  const rows = inCat.filter(fn);
   const wrap = document.getElementById('orders-groups');
   const byQuote = groupBy === 'quotation';
   const gkey = o => (byQuote ? o.quotation_id : o.project_id) || 0;
   const nkey = n => (byQuote ? n.quotation_id : n.project_id) || 0;
   // On "All", jobs with nothing ordered yet get a section too
-  const extra = activeTab === 'all' ? [...new Set(notOrdered.map(nkey))].filter(k => k && !rows.some(o => gkey(o) === k)) : [];
+  const extra = activeTab === 'all' ? [...new Set(notOrdered.filter(n => ordersCat === 'all' || projCat(n.project_id) === ordersCat).map(nkey))].filter(k => k && !rows.some(o => gkey(o) === k)) : [];
   if (!rows.length && !extra.length) {
     wrap.innerHTML = `<div class="panel"><p class="muted" style="margin:0;">${ordersCache.length ? 'No orders here.'
       : 'No supplier orders yet — use “+ From a quotation” or “+ New order”.'}</p></div>`;

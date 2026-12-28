@@ -36,7 +36,7 @@
   </form>
 </div>
 
-<div class="tabs" id="category-tabs" role="tablist"></div>
+<div class="tabs cat-tabs" id="category-tabs" role="tablist"></div>
 <div class="panel"><div id="customers-table"></div></div>
 {% endblock %}
 
@@ -115,7 +115,7 @@ async function loadCustomers() {
 function renderCustomers() {
   const unset = customersCache.filter(c => !c.category).length;
   if (activeCategory === 'unset' && !unset) activeCategory = 'all';
-  const tabs = ['all', 'retail', 'residential', ...(unset ? ['unset'] : [])];
+  const tabs = ['retail', 'residential', 'all', ...(unset ? ['unset'] : [])];
   document.getElementById('category-tabs').innerHTML = tabs.map(t => {
     const n = customersCache.filter(c => inCat(c, t)).length;
     const label = t === 'all' ? 'All' : t === 'unset' ? 'Category not set' : CATEGORY_LABELS[t];

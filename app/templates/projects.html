@@ -45,8 +45,8 @@
 </div>
 
 <!-- Division (Lighting / Automation) on top, Retail / Residential under it -->
+<div class="tabs cat-tabs" id="category-chips" role="tablist"></div>
 <div class="tabs" id="division-tabs" role="tablist"></div>
-<div class="chips" id="category-chips"></div>
 
 <div class="stage-filter" id="stage-filter" style="display:none;"></div>
 <div class="panel"><div id="projects-table"></div></div>
@@ -245,12 +245,13 @@ function renderProjects() {
   const inDiv = projectsCache.filter(p => inDivision(p, activeDivision));
   const unsetCat = inDiv.filter(p => !p.category).length;
   if (activeCategory === 'unset' && !unsetCat) activeCategory = 'all';
-  const cats = ['all', 'retail', 'residential', ...(unsetCat ? ['unset'] : [])];
+  const cats = ['retail', 'residential', 'all', ...(unsetCat ? ['unset'] : [])];
   document.getElementById('category-chips').innerHTML = cats.map(c => {
     const n = inDiv.filter(p => inCategory(p, c)).length;
-    const label = c === 'all' ? 'All categories' : c === 'unset' ? 'Category not set' : CATEGORY_LABELS[c];
-    return `<button type="button" class="chip${c === activeCategory ? ' active' : ''}${n || c === activeCategory ? '' : ' zero'}"
-      data-cat="${c}" onclick="setCategory('${c}')">${label}<span class="n">${n}</span></button>`;
+    const label = c === 'all' ? 'All' : c === 'unset' ? 'Category not set' : CATEGORY_LABELS[c];
+    const on = c === activeCategory;
+    return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}" data-cat="${c}"
+      onclick="setCategory('${c}')">${label} <span class="tab-count">${n}</span></button>`;
   }).join('');
 
   let rows = inDiv.filter(p => inCategory(p, activeCategory));
