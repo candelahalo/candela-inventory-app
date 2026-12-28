@@ -35,7 +35,7 @@ function infoBox(title, rows) {
 
 function render() {
   document.getElementById('sd-name').textContent = S.name;
-  document.getElementById('sd-sub').textContent = [S.brands, S.country].filter(Boolean).join(' · ') || 'Supplier';
+  document.getElementById('sd-sub').textContent = [S.brands, S.country, S.region && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier';
   document.getElementById('sd-del').style.display = isAdmin ? '' : 'none';
   const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
   document.getElementById('sd-kpis').innerHTML = kpi(S.orders, 'Orders') + kpi(S.open_orders, 'Open orders')

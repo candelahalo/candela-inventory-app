@@ -27,6 +27,7 @@ def upgrade():
         sa.Column('email', sa.String(length=255)),
         sa.Column('phone', sa.String(length=80)),
         sa.Column('country', sa.String(length=80)),
+        sa.Column('region', sa.String(length=20)),
         sa.Column('website', sa.String(length=255)),
         sa.Column('address', sa.Text()),
         sa.Column('brands', sa.Text()),

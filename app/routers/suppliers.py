@@ -33,6 +33,31 @@ MAX = 20 * 1024 * 1024
 FIELDS = ("contact_person", "email", "phone", "country", "website", "address", "brands",
           "currency", "payment_terms", "lead_time", "incoterm", "bank_name", "account_name", "iban", "swift", "notes")
 BANK = ("bank_name", "account_name", "iban", "swift")
+REGIONS = ("europe", "local", "china", "other")
+EUROPE = {"united kingdom", "uk", "england", "scotland", "great britain", "ireland", "italy", "germany", "france",
+          "spain", "portugal", "netherlands", "holland", "belgium", "luxembourg", "switzerland", "austria", "denmark",
+          "sweden", "norway", "finland", "iceland", "poland", "czech republic", "czechia", "slovakia", "slovenia",
+          "hungary", "croatia", "greece", "romania", "bulgaria", "estonia", "latvia", "lithuania", "malta", "cyprus",
+          "monaco", "serbia"}
+LOCAL = {"uae", "u.a.e", "u.a.e.", "united arab emirates", "dubai", "abu dhabi", "sharjah", "ajman",
+         "ras al khaimah", "fujairah", "umm al quwain"}
+CHINA = {"china", "prc", "p.r. china", "peoples republic of china", "people's republic of china", "hong kong"}
+
+
+def region_for(country):
+    """The region a country falls in: europe, local (UAE), china or other; None when no country."""
+    c = (country or "").strip().lower()
+    if not c:
+        return None
+    if c in LOCAL:
+        return "local"
+    if c in CHINA:
+        return "china"
+    if c in EUROPE:
+        return "europe"
+    return "other"
+
+
 OPEN = ("ordered", "ready", "shipped", "arrived", "cleared")
 
 
@@ -81,6 +106,7 @@ def _summary(db, s, orders, rates, admin):
 
 def _out(s, admin, extra=None):
     d = {"id": s.id, "name": s.name, **{f: getattr(s, f) or "" for f in FIELDS if admin or f not in BANK},
+         "region": s.region or "",
          "updated_at": s.updated_at.isoformat() if s.updated_at else None}
     return {**d, **(extra or {})}
 
@@ -97,6 +123,12 @@ def list_suppliers(db: Session = Depends(get_db), user: models.User = Depends(au
         orders = _orders(db, s.name)
         out.append(_out(s, admin, {"products": counts.get(s.name.strip().lower(), 0), **_summary(db, s, orders, rates, admin)}))
     return out
+
+
+@router.get("/regions")
+def regions(user: models.User = Depends(auth.get_current_user)):
+    """Countries per region, so the form can set the region as the country is typed."""
+    return {"europe": sorted(EUROPE), "local": sorted(LOCAL), "china": sorted(CHINA)}
 
 
 @router.get("/{sid}")
@@ -127,6 +159,7 @@ class SupplierIn(BaseModel):
     email: str = ""
     phone: str = ""
     country: str = ""
+    region: str = ""
     website: str = ""
     address: str = ""
     brands: str = ""
@@ -158,6 +191,8 @@ def _apply(db, s, p: SupplierIn, admin):
             continue  # only admins see or change bank details
         v = getattr(p, f).strip()
         setattr(s, f, (v.upper() if f in ("currency", "iban", "swift") else v)[:lim.get(f, 255)] or None)
+    reg = p.region.strip().lower()
+    s.region = reg if reg in REGIONS else region_for(s.country)
     return name
 
 

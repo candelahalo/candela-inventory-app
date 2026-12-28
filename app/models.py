@@ -742,6 +742,7 @@ class Supplier(Base):
     email = Column(String(255))
     phone = Column(String(80))
     country = Column(String(80))
+    region = Column(String(20))     # europe / local (UAE) / china / other — set from the country, editable
     website = Column(String(255))
     address = Column(Text)
     brands = Column(Text)           # brands they make or sell, comma separated

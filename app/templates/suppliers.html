@@ -9,6 +9,7 @@
   <div class="head-actions"><button class="btn" id="add-btn">+ Add supplier</button></div>
 </div>
 
+<div class="tabs cat-tabs" id="region-tabs" role="tablist"></div>
 <div class="kpis" id="sup-kpis"></div>
 <div class="panel"><div id="sup-table"></div></div>
 
@@ -18,20 +19,36 @@
 {% block script %}
 <script>
 let sups = [], isAdmin = false;
+let region = (() => { try { return localStorage.getItem('supRegion') || 'all'; } catch (e) { return 'all'; } })();
 const esc = s => escHtml(s == null ? '' : s);
+const regionOf = s => s.region || 'other';
+const inRegion = (s, r) => r === 'all' || regionOf(s) === r;
+function setRegion(r) { region = r; try { localStorage.setItem('supRegion', r); } catch (e) {} render(); }
 
 function render() {
+  document.getElementById('region-tabs').innerHTML = ['europe', 'local', 'china', 'other', 'all'].map(r => {
+    const on = r === region, n = sups.filter(s => inRegion(s, r)).length;
+    return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}"
+      onclick="setRegion('${r}')">${r === 'all' ? 'All' : REGION_LABELS[r]} <span class="tab-count">${n}</span></button>`;
+  }).join('');
+  const all = sups;
+  sups = all.filter(s => inRegion(s, region));
+  try { renderBody(); } finally { sups = all; }
+}
+
+function renderBody() {
   const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
   document.getElementById('sup-kpis').innerHTML = kpi(sups.length, 'Suppliers')
     + kpi(sups.reduce((a, s) => a + s.open_orders, 0), 'Open orders')
     + (isAdmin ? kpi(fmtNum(sups.reduce((a, s) => a + (s.spend_year || 0), 0), 0), `AED spent in ${new Date().getFullYear()}`) : '');
   DataTable.render({
     containerId: 'sup-table', storageKey: 'suppliers', rows: sups,
-    emptyMessage: 'No suppliers yet. Add the first one.',
+    emptyMessage: region === 'all' ? 'No suppliers yet. Add the first one.' : `No ${REGION_LABELS[region]} suppliers yet. Set a supplier's country in Edit.`,
     columns: [
       { key: 'name', label: 'Supplier', value: s => s.name,
         render: s => `<a class="panel-link" href="/suppliers/view/${s.id}">${esc(s.name)}</a>${s.brands ? `<div class="sub">${esc(s.brands)}</div>` : ''}` },
-      { key: 'country', label: 'Country', value: s => s.country, render: s => esc(s.country || '—') },
+      { key: 'country', label: 'Country', value: s => s.country,
+        render: s => `${esc(s.country || '—')}${region === 'all' || !s.region ? `<div class="sub">${s.region ? REGION_LABELS[s.region] : 'Region not set'}</div>` : ''}` },
       { key: 'contact', label: 'Contact', value: s => s.contact_person,
         render: s => s.contact_person || s.email ? `${esc(s.contact_person || '')}${s.email ? `<div class="sub"><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></div>` : ''}` : '<span class="muted">—</span>' },
       { key: 'terms', label: 'Terms', value: s => s.payment_terms,
