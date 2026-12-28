@@ -169,9 +169,22 @@ document.getElementById('cs-save').addEventListener('click', async () => {
   finally { btn.textContent = 'Save'; }
 });
 
-function renderList(rows) {
+// Retail and residential kept apart (tabs), with each one's totals
+let costRows = [], costCat = 'retail';
+try { costCat = localStorage.getItem('costingCat') || 'retail'; } catch (e) {}
+function setCostCat(k) { costCat = k; try { localStorage.setItem('costingCat', k); } catch (e) {} renderList(costRows); }
+function renderList(all) {
+  costRows = all;
+  const of = k => all.filter(c => k === 'all' || (c.project.category || '') === k);
+  const tab = (k, l) => `<button type="button" class="tab${k === costCat ? ' active' : ''}" onclick="setCostCat('${k}')">${l} <span class="tab-count">${of(k).length}</span></button>`;
+  const rows = of(costCat);
+  const sum = f => rows.reduce((a, c) => a + (c[f] || 0), 0);
+  const net = sum('net'), exp = sum('expected_cost'), prof = sum('expected_profit');
+  const kpi = (num, label) => `<div class="kpi"><div class="kpi-num">${num}</div><div class="kpi-label">${label}</div></div>`;
   document.getElementById('c-actions').innerHTML = UPLOAD_BTN;
-  body.innerHTML = '<div class="panel"><div id="c-table"></div></div>';
+  body.innerHTML = `<div class="tabs">${tab('retail', 'Retail')}${tab('residential', 'Residential')}${tab('all', 'All')}</div>
+    <div class="kpis">${kpi(n2(net), 'Quoted')}${kpi(n2(exp), 'Expected cost')}${kpi(`${n2(prof)} <small>${pctText(net ? prof / net * 100 : null)}</small>`, 'Expected profit')}${kpi(String(rows.length), 'Projects')}</div>
+    <div class="panel"><div id="c-table"></div></div>`;
   DataTable.render({
     containerId: 'c-table', storageKey: 'costing', rows,
     emptyMessage: 'No projects with costing yet. Upload a costing sheet to start.',
@@ -187,8 +200,8 @@ function renderList(rows) {
           : `<span class="muted">Pending</span><div class="sub">${esc(pendingText(c))}</div>` },
       { key: 'st', label: 'Status', value: c => c.final ? 0 : 1 + c.warnings.length, render: state },
     ],
-    actions: c => c.quotation ? `<a class="btn btn-ghost btn-sm nowrap" href="/costing-sheet/${c.quotation.id}" title="Supplier prices, landed cost, margin">Costing sheet</a>`
-      : `<button class="btn btn-ghost btn-sm nowrap" title="Make a draft quotation and open its costing sheet" onclick="startFor(${c.project.id})">+ Costing sheet</button>`,
+    actions: c => c.quotation ? `<a class="btn btn-ghost btn-sm nowrap" style="white-space:nowrap" href="/costing-sheet/${c.quotation.id}" title="Supplier prices, landed cost, margin">Costing sheet</a>`
+      : `<button class="btn btn-ghost btn-sm nowrap" style="white-space:nowrap" title="Make a draft quotation and open its costing sheet" onclick="startFor(${c.project.id})">+ Costing sheet</button>`,
   });
 }
 
@@ -204,6 +217,7 @@ async function openNew() {
   document.getElementById('ns-project').value = 'new';
   ['ns-name', 'ns-client'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('ns-new').hidden = false;
+  document.getElementById('ns-cat').value = costCat === 'residential' ? 'residential' : 'retail';
   document.getElementById('ns-overlay').classList.add('open');
   setTimeout(() => document.getElementById('ns-name').focus(), 50);
 }

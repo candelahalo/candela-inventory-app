@@ -219,7 +219,7 @@ def project_costing(db, project, rates=None, shipments=None):
     money = ("selling", "expected", "goods", "shipping", "actual", "spare_cost", "to_come", "forecast")
     return {
         "project": {"id": project.id, "number": project.project_number, "name": project.name,
-                    "status": project.status.value,
+                    "status": project.status.value, "category": project.category or "",
                     "customer": (project.customer.company or project.customer.name) if project.customer else ""},
         "quotation": {"id": quote.id, "number": quote.quote_number, "status": quote.status.value} if quote else None,
         "net": round(net, 2), "items_total": quote.gross_total if quote else 0.0,
