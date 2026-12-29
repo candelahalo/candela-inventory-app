@@ -96,6 +96,60 @@ def find_duplicates(name: str = "", brand: Optional[str] = None, category: Optio
     return out
 
 
+# ---- Name tidy-up: one pattern, FAMILY + SIZE + VERSION + WATTAGE (see app/name_tidy.py) ----
+
+@router.get("/tidy-names")
+def tidy_names_preview(db: Session = Depends(get_db), current: models.User = Depends(auth.require_admin)):
+    """What would change: name and category per light fitting. Nothing is saved."""
+    from app import name_tidy
+    rows = []
+    for p in db.query(models.Product).filter(models.Product.is_active.is_(True)).order_by(models.Product.name).all():
+        s = name_tidy.suggest(p)
+        if not s:
+            continue
+        new, cat, notes = s
+        if new == (p.name or "").upper() and cat == (p.category or ""):
+            continue
+        rows.append({"id": p.id, "sku": p.sku, "brand": p.brand or "", "series": p.series or "", "variant": p.variant or "",
+                     "name": p.name, "category": p.category or "", "new_name": new, "new_category": cat, "notes": notes})
+    # two products ending up with the same name differ only by CCT / finish: flag them
+    seen = {}
+    for p in db.query(models.Product).filter(models.Product.is_active.is_(True)).all():
+        seen.setdefault(((p.brand or "").upper(), (p.name or "").upper()), []).append(p.id)
+    by = {}
+    for r in rows:
+        by.setdefault((r["brand"].upper(), r["new_name"]), []).append(r["id"])
+    for r in rows:
+        k = (r["brand"].upper(), r["new_name"])
+        others = [i for i in by[k] + seen.get(k, []) if i != r["id"]]
+        r["same_as"] = len(set(others))
+    return rows
+
+
+class TidyIn(BaseModel):
+    items: List[dict]  # [{id, name, category}]
+
+
+@router.post("/tidy-names")
+def tidy_names_apply(payload: TidyIn, db: Session = Depends(get_db), current: models.User = Depends(auth.require_admin)):
+    from app.categories import PRODUCT_CATEGORIES
+    n = 0
+    for it in payload.items:
+        p = db.query(models.Product).get(int(it.get("id") or 0))
+        name = " ".join(str(it.get("name") or "").upper().split())[:255]
+        cat = str(it.get("category") or "")
+        if not p or not name:
+            continue
+        old = p.name
+        p.name = name
+        if cat in PRODUCT_CATEGORIES:
+            p.category = cat
+        log_activity(db, current.username, "product", p.id, f"{p.sku} — {p.name}", "renamed", f"tidy-up: was {old}")
+        n += 1
+    db.commit()
+    return {"changed": n}
+
+
 @router.get("/{product_id}", response_model=schemas.ProductOut)
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.Product).get(product_id)

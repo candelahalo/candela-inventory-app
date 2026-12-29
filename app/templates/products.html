@@ -7,6 +7,7 @@
     <p>Your light fitting and home automation catalog.</p>
   </div>
   <div class="head-actions"><span id="report-btns"></span>
+    <button class="btn btn-ghost" id="tidy-btn" style="display:none" title="Product names in one pattern: FAMILY + SIZE + VERSION + WATTAGE">Tidy names</button>
     <button class="btn btn-ghost" id="from-bill-btn" title="Upload a supplier bill / invoice PDF: its items are added to the product list, prices already in the list updated">+ From supplier bill</button>
     <button class="btn btn-ghost" id="from-ds-btn" title="Upload a datasheet PDF: the form fills itself, you check and save">+ From datasheet PDF</button>
     <button class="btn" id="show-add-btn">+ Add product</button></div>
@@ -112,6 +113,19 @@
 
 <div id="lightbox" class="lightbox" onclick="closeLightbox()">
   <img id="lightbox-img">
+</div>
+<!-- Name tidy-up: preview, untick, apply -->
+<div id="tn-overlay" class="modal-overlay" onclick="if (event.target === this) closeTidy()">
+  <div class="modal-card tn-card" role="dialog" aria-modal="true" aria-labelledby="tn-title">
+    <h2 id="tn-title">Tidy product names</h2>
+    <p class="modal-sub">One pattern: <b>FAMILY + SIZE + VERSION + WATTAGE</b>, e.g. KOR S TRIMLESS 17W. CCT, finish and beam leave the name (they're options on the quote).
+      HALO families take the website category: Recessed Invisible (trimless) or Recessed Visible (trimmed). SKUs stay the same. Nothing changes until you press Apply; edit any new name first.</p>
+    <div id="tn-out"><p class="muted">Working it out…</p></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeTidy()">Cancel</button>
+      <button type="button" class="btn" id="tn-save" disabled>Apply</button>
+    </div>
+  </div>
 </div>
 {% endblock %}
 
@@ -312,6 +326,49 @@ async function deleteProduct(id, name) {
     loadProducts();
   } catch (err) { toast(err.message, true); }
 }
+
+// ---- Tidy names ----
+let tnRows = [];
+async function openTidy() {
+  document.getElementById('tn-overlay').classList.add('open');
+  const out = document.getElementById('tn-out');
+  out.innerHTML = '<p class="muted">Working it out…</p>';
+  try { tnRows = await api('/products/tidy-names'); } catch (err) { out.innerHTML = `<p class="overdue-text">${escHtml(err.message)}</p>`; return; }
+  if (!tnRows.length) { out.innerHTML = '<p class="sd-ok">All light fitting names already follow the pattern.</p>'; return; }
+  const catSel = (cur, i) => `<select class="tn-cat" data-i="${i}">${PRODUCT_CATEGORIES.filter(c => divisionOf(c) === 'lighting')
+    .map(c => `<option${c === cur ? ' selected' : ''}>${escHtml(c)}</option>`).join('')}</select>`;
+  out.innerHTML = `<p class="cs-sum"><b>${tnRows.length}</b> products would change · <b id="tn-n"></b> ticked
+      ${tnRows.some(r => r.same_as) ? ' · <span class="overdue-text">⚠ unticked ones end up with the same name as another product: they differ only by CCT / finish. Keep one and use its options, or edit the name.</span>' : ''}</p>
+    <div class="tn-wrap"><table class="imp-table"><thead><tr><th class="td-check"><input type="checkbox" id="tn-all" checked></th><th>Now</th><th>New name</th><th>Category</th><th></th></tr></thead><tbody>
+    ${tnRows.map((r, i) => `<tr class="${r.same_as ? 'tn-dup' : ''}"><td class="td-check"><input type="checkbox" class="tn-tick" data-i="${i}" ${r.same_as ? '' : 'checked'}></td>
+      <td>${escHtml(r.name)}<div class="sub">${escHtml([r.brand, r.category].filter(Boolean).join(' · '))}</div></td>
+      <td><input class="tn-name mono" data-i="${i}" value="${escHtml(r.new_name)}"></td>
+      <td>${catSel(r.new_category, i)}${r.new_category !== r.category ? '<div class="sub tn-chg">changes</div>' : ''}</td>
+      <td class="sub">${escHtml(r.notes.join(' · '))}${r.same_as ? `<div class="overdue-text">same name as ${r.same_as} other${r.same_as === 1 ? '' : 's'}</div>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  const count = () => {
+    const n = document.querySelectorAll('.tn-tick:checked').length;
+    document.getElementById('tn-n').textContent = n;
+    const b = document.getElementById('tn-save'); b.disabled = !n; b.textContent = n ? `Apply to ${n} product${n === 1 ? '' : 's'}` : 'Apply';
+  };
+  document.getElementById('tn-all').addEventListener('change', e => { document.querySelectorAll('.tn-tick').forEach(c => { c.checked = e.target.checked; }); count(); });
+  out.addEventListener('change', e => { if (e.target.classList.contains('tn-tick')) count(); });
+  count();
+}
+function closeTidy() { document.getElementById('tn-overlay').classList.remove('open'); }
+document.getElementById('tn-save').addEventListener('click', async () => {
+  const items = [...document.querySelectorAll('.tn-tick:checked')].map(c => {
+    const i = c.dataset.i;
+    return { id: tnRows[i].id, name: document.querySelector(`.tn-name[data-i="${i}"]`).value, category: document.querySelector(`.tn-cat[data-i="${i}"]`).value };
+  });
+  if (!confirm(`Rename ${items.length} product${items.length === 1 ? '' : 's'}? SKUs, prices, stock and quotes stay as they are.`)) return;
+  try {
+    const r = await api('/products/tidy-names', { method: 'POST', body: JSON.stringify({ items }) });
+    closeTidy(); toast(`${r.changed} products renamed`); location.reload();
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById('tidy-btn').addEventListener('click', openTidy);
+if (isAdminUser()) document.getElementById('tidy-btn').style.display = '';
 
 function isAdminUser() {
   const s = getSession();

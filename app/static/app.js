@@ -113,7 +113,7 @@ async function shrinkImageForUpload(file) {
 // One list for products, stock and datasheets, so the spelling stays
 // consistent everywhere (keep in step with app/categories.py).
 const PRODUCT_CATEGORIES = [
-  'Spotlight', 'Downlight', '230V Track Light', '48V Track Light', 'Surface Mounted',
+  'Spotlight', 'Downlight', 'Recessed Invisible', 'Recessed Visible', 'Suspended', '230V Track Light', '48V Track Light', 'Surface Mounted',
   'Custom Light', 'Semi Recessed Light', 'Strip Light', 'Neon Light', 'Drivers', 'Accessories',
   'Track Accessories', 'BOH',
   // Automation

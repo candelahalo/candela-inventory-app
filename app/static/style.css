@@ -1642,3 +1642,13 @@ table.types-table .tt-remind { width: 64px; }
 .li-opt-in { display: flex; gap: 4px; align-items: center; }
 .li-ral { width: 74px; padding: 4px 6px; font-size: 13px; }
 .qc-ref { display: block; margin-top: 4px; min-width: 150px; width: 100%; font-size: 12px; color: var(--muted); }
+/* Products: tidy names */
+.modal-card.tn-card { width: min(1100px, calc(100vw - 32px)); max-width: none; display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+#tn-out { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.tn-wrap { flex: 1 1 auto; min-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; }
+.tn-wrap thead th { position: sticky; top: 0; background: var(--white); z-index: 1; }
+.tn-name { width: 100%; min-width: 220px; font-weight: 600; }
+.tn-cat { min-width: 150px; }
+.tn-dup td { background: #FDF6EC; }
+.tn-chg { color: var(--amber-deep); }
+.tn-card .modal-foot { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
