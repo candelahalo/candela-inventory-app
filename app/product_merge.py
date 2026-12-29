@@ -26,6 +26,8 @@ def merge(db, keep, others, username):
             line.product_id = keep.id
         for line in db.query(models.PurchaseOrderItem).filter(models.PurchaseOrderItem.product_id == o.id):
             line.product_id = keep.id
+        for line in db.query(models.PurchaseOrderItem).filter(models.PurchaseOrderItem.kit_id == o.id):
+            line.kit_id = keep.id
         for m in db.query(models.StockMovement).filter(models.StockMovement.product_id == o.id):
             m.product_id = keep.id
             m.reference = ((m.reference or "") + f" (was {o.sku})").strip()[:255]

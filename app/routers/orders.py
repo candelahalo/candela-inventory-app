@@ -208,8 +208,38 @@ class FromQuotePlan(BaseModel):
     remember: bool = False  # save the chosen supplier as the products' usual supplier
 
 
+def _part_price(part):
+    """What the factory is paid for a part: its supplier price (USD / EUR, or AED without the landed %)."""
+    if part.cost_amount is not None and part.cost_currency in ("USD", "EUR", "AED"):
+        return part.cost_currency, part.cost_amount
+    return "AED", part.cost_price or 0.0
+
+
+def _kit_parts(db, product_id):
+    if not product_id:
+        return []
+    return db.query(models.ProductPart).filter(models.ProductPart.kit_id == product_id).order_by(models.ProductPart.id).all()
+
+
+def _as_parts(db, it, qty):
+    """A quote line for a kit, as the parts the factory sends: [(line, currency, cost, qty, supplier)]."""
+    from types import SimpleNamespace
+    out = []
+    for pp in _kit_parts(db, it.product_id):
+        part = pp.part
+        line = SimpleNamespace(product_id=part.id, product=part, kit_id=it.product_id, kit_name=it.product.name, type_code=it.type_code, runs=None,
+                               description="\n".join(filter(None, [f"For: {it.product.name}",
+                                                                    f"Factory model: {part.factory_ref}" if part.factory_ref else ""])),
+                               unit=part.unit, supplier=None)
+        currency, cost = _part_price(part)
+        n = qty * pp.qty
+        out.append((line, currency, cost, int(n) if float(n).is_integer() else n, (part.supplier or "").strip() or _supplier_of(it)))
+    return out
+
+
 def _quote_groups(db, quote, missing):
-    """What would be ordered from a quotation, grouped by supplier and currency."""
+    """What would be ordered from a quotation, grouped by supplier and currency.
+    A kit (KRILL M FIXED) is ordered as its parts (TL frame + CPM 60 fixed module)."""
     left = {k["key"]: k["missing"] for k in coverage(db, quote)} if missing else None
     groups = OrderedDict()
     for it in quote.items:
@@ -220,6 +250,11 @@ def _quote_groups(db, quote, missing):
             if qty <= 0:
                 continue
             left[k] -= qty
+        parts = _as_parts(db, it, qty)
+        if parts:
+            for line, currency, cost, pqty, supplier in parts:
+                groups.setdefault((supplier, currency), []).append((line, cost, pqty))
+            continue
         currency, cost = _order_price(it)
         groups.setdefault((_supplier_of(it), currency), []).append((it, cost, qty))
     return groups
@@ -242,7 +277,8 @@ def plan_from_quotation(quotation_id: int, missing: bool = False, db: Session = 
         out.append({"key": f"{supplier}|{currency}", "supplier": supplier, "currency": currency,
                     "set": any(getattr(it, "product", None) is not None and (it.product.supplier or "").strip()
                                for it, _, _ in lines),
-                    "lines": [{"text": _line_text(it).split("\n")[0][:90], "qty": qty} for it, _, qty in lines],
+                    "lines": [{"text": (f"{it.product.name} (for {it.kit_name})" if getattr(it, "kit_id", None)
+                                        else _line_text(it).split("\n")[0][:90]), "qty": qty} for it, _, qty in lines],
                     "value": round(sum(c * q for _, c, q in lines), 2)})
     return out
 
@@ -276,8 +312,8 @@ def orders_from_quotation(quotation_id: int, missing: bool = False, payload: Opt
                                   notes=f"From quotation {quote.quote_number}")
         for it, cost, qty in lines:
             po.items.append(models.PurchaseOrderItem(
-                product_id=getattr(it, "product_id", None), description=_line_text(it), quantity=qty,
-                unit_cost=cost, received_qty=0, delivered_qty=0))
+                product_id=getattr(it, "product_id", None), kit_id=getattr(it, "kit_id", None), description=_line_text(it),
+                quantity=int(round(qty)), unit_cost=cost, received_qty=0, delivered_qty=0))
         db.add(po)
         db.flush()
         log_activity(db, current.username, "order", po.id, _label(po), "created",
@@ -326,7 +362,7 @@ def combine_orders(payload: CombineIn, db: Session = Depends(get_db),
                 same.stock_qty = (same.stock_qty or 0) + (li.stock_qty or 0)
             else:
                 keep.items.append(models.PurchaseOrderItem(
-                    product_id=li.product_id, description=li.description, quantity=li.quantity,
+                    product_id=li.product_id, kit_id=li.kit_id, description=li.description, quantity=li.quantity,
                     unit_cost=li.unit_cost, received_qty=0, delivered_qty=0, stock_qty=li.stock_qty or 0))
     if len({p.quotation_id for p in pos}) > 1:
         keep.quotation_id = None
@@ -385,19 +421,33 @@ def coverage(db, quote):
                                | (models.PurchaseOrder.project_id == quote.project_id))
     else:
         orders = orders.filter(models.PurchaseOrder.quotation_id == quote.id)
+    # a kit is covered by its parts: as many kits as the scarcest part makes
+    kits = {k[1]: {pp.part_id: pp.qty for pp in _kit_parts(db, k[1])} for k in need if k[0] == "p"}
+    kits = {kid: parts for kid, parts in kits.items() if parts}
+    part_ordered, part_issued = {}, {}
     for po in orders.all():
         for li in po.items:
+            if li.kit_id in kits and li.product_id in kits[li.kit_id]:
+                part_ordered[(li.kit_id, li.product_id)] = part_ordered.get((li.kit_id, li.product_id), 0) + li.site_qty
+                continue
             k = ("p", li.product_id) if li.product_id else ("t", (li.description or "").lower())
             if k in need:
                 need[k]["ordered"] += li.site_qty
     if quote.project_id:
+        part_of = {}
+        for kid, parts in kits.items():
+            for pid in parts:
+                part_of.setdefault(pid, []).append(kid)
         for m in db.query(models.StockMovement).filter(models.StockMovement.project_id == quote.project_id).all():
+            sign = 1 if m.movement_type == models.MovementType.out else -1 if m.movement_type == models.MovementType.in_ else 0
             k = ("p", m.product_id)
-            if k in need:
-                if m.movement_type == models.MovementType.out:
-                    need[k]["issued"] += m.quantity
-                elif m.movement_type == models.MovementType.in_:
-                    need[k]["issued"] -= m.quantity
+            if k in need and m.product_id not in kits:
+                need[k]["issued"] += sign * m.quantity
+            for kid in part_of.get(m.product_id, []):
+                part_issued[(kid, m.product_id)] = part_issued.get((kid, m.product_id), 0) + sign * m.quantity
+    for kid, parts in kits.items():
+        need[("p", kid)]["ordered"] += min(int(part_ordered.get((kid, pid), 0) // q) for pid, q in parts.items())
+        need[("p", kid)]["issued"] += min(int(max(0, part_issued.get((kid, pid), 0)) // q) for pid, q in parts.items())
     for r in need.values():
         r["issued"] = max(0, r["issued"])
         r["missing"] = max(0, r["needed"] - r["ordered"] - r["issued"])
@@ -484,6 +534,8 @@ def update_order(order_id: int, payload: schemas.PurchaseOrderIn, db: Session = 
         if it.id in existing:
             line = existing[it.id]
             if not (line.received_qty or line.delivered_qty):
+                if line.product_id != it.product_id:
+                    line.kit_id = None  # another product: no longer that kit's part
                 line.product_id = it.product_id
             line.description, line.quantity, line.unit_cost = it.description, it.quantity, it.unit_cost or 0.0
             line.stock_qty = it.stock_qty if line.product_id else 0

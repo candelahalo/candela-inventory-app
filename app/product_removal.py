@@ -48,6 +48,8 @@ def remove_products(db, products, username, detail=None):
         p = by_id[line.product_id]
         line.description = line.description or f"{p.sku} — {p.name}"
         line.product_id = None
+    for line in db.query(models.PurchaseOrderItem).filter(models.PurchaseOrderItem.kit_id.in_(ids)).all():
+        line.kit_id = None
     for m in db.query(models.StockMovement).filter(models.StockMovement.product_id.in_(ids)).all():
         db.delete(m)
     for pp in db.query(models.ProductPart).filter((models.ProductPart.kit_id.in_(ids)) | (models.ProductPart.part_id.in_(ids))).all():

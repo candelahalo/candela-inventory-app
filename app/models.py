@@ -647,6 +647,7 @@ class PurchaseOrderItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     order_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=True)  # empty = not a stock item
+    kit_id = Column(Integer, ForeignKey("products.id"), nullable=True)  # ordered as a part of this kit (KRILL M FIXED)
     description = Column(Text)
     quantity = Column(Integer, nullable=False)
     unit_cost = Column(Float, default=0.0)
@@ -657,7 +658,8 @@ class PurchaseOrderItem(Base):
     stock_qty = Column(Integer, default=0, nullable=False, server_default="0")
 
     order = relationship("PurchaseOrder", back_populates="items")
-    product = relationship("Product")
+    product = relationship("Product", foreign_keys=[product_id])
+    kit = relationship("Product", foreign_keys=[kit_id])
 
     @property
     def site_qty(self):
