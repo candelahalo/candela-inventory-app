@@ -61,6 +61,7 @@ def create_product(payload: schemas.ProductCreate, db: Session = Depends(get_db)
     existing = db.query(models.Product).filter(models.Product.sku == data["sku"]).first()
     if existing:
         raise HTTPException(status_code=400, detail="SKU already exists")
+    _no_twin(db, data)
     product = models.Product(**data)
     fx.apply_cost(product, fx.rates(db))
     db.add(product)
@@ -69,6 +70,19 @@ def create_product(payload: schemas.ProductCreate, db: Session = Depends(get_db)
     db.commit()
     db.refresh(product)
     return product
+
+
+def _no_twin(db, data, own_id=None):
+    """The same item can't be there twice: same name and brand as another product."""
+    from sqlalchemy import func
+    q = db.query(models.Product).filter(func.upper(models.Product.name) == (data.get("name") or "").upper(),
+                                        func.upper(func.coalesce(models.Product.brand, "")) == (data.get("brand") or "").upper())
+    if own_id:
+        q = q.filter(models.Product.id != own_id)
+    twin = q.first()
+    if twin:
+        raise HTTPException(status_code=400, detail=f"{twin.name} is already a product ({twin.sku}). Use that one; "
+                                                    "CCT, finish and beam are picked on the quote.")
 
 
 @router.get("/duplicates")
@@ -117,7 +131,7 @@ def set_segment(payload: SegmentIn, db: Session = Depends(get_db), current: mode
         n += 1
     log_activity(db, current.username, "product", None, f"{n} products", "updated", f"used for: {seg or 'not set'}")
     db.commit()
-    return {"changed": n}
+    return {"changed": n, "merged": merged}
 
 
 # ---- Name tidy-up: one pattern, FAMILY + SIZE + VERSION + WATTAGE (see app/name_tidy.py) ----
@@ -145,13 +159,28 @@ def tidy_names_preview(db: Session = Depends(get_db), current: models.User = Dep
     seen = {}
     for p in db.query(models.Product).filter(models.Product.is_active.is_(True)).all():
         seen.setdefault(((p.brand or "").upper(), (p.name or "").upper()), []).append(p.id)
+    from app import product_merge
     by = {}
     for r in rows:
         by.setdefault((r["brand"].upper(), r["new_name"]), []).append(r["id"])
+    in_rows = {r["id"] for r in rows}
+    # a product that already has the name joins the group, so it can be the one kept
+    for k, ids in list(by.items()):
+        for pid in seen.get(k, []):
+            if pid not in in_rows:
+                p = db.query(models.Product).get(pid)
+                rows.append({"id": p.id, "sku": p.sku, "new_sku": p.sku, "brand": p.brand or "", "series": p.series or "",
+                             "variant": p.variant or "", "name": p.name, "category": p.category or "", "new_name": p.name.upper(),
+                             "new_category": p.category or "", "notes": ["already this name"]})
+                in_rows.add(pid)
+                ids.append(pid)
     for r in rows:
         k = (r["brand"].upper(), r["new_name"])
-        others = [i for i in by[k] + seen.get(k, []) if i != r["id"]]
-        r["same_as"] = len(set(others))
+        group = sorted(set(by.get(k, [r["id"]])))
+        r["same_as"] = len(group) - 1
+        r["group"] = f"{k[0]}|{k[1]}" if len(group) > 1 else ""
+        r["used"] = product_merge.usage(db, r["id"]) if len(group) > 1 else 0
+    rows.sort(key=lambda r: (r["new_name"], r["brand"], r["id"]))
     return rows
 
 
@@ -167,13 +196,25 @@ def _free_sku(want, own, taken):
 
 class TidyIn(BaseModel):
     items: List[dict]  # [{id, name, category, sku}]
+    merges: List[dict] = []  # [{keep: id, merge: [ids]}]: the same item entered twice
 
 
 @router.post("/tidy-names")
 def tidy_names_apply(payload: TidyIn, db: Session = Depends(get_db), current: models.User = Depends(auth.require_admin)):
     from app.categories import PRODUCT_CATEGORIES
+    from app import product_merge
+    merged, gone = 0, set()
+    for m in payload.merges:
+        keep = db.query(models.Product).get(int(m.get("keep") or 0))
+        others = [o for o in (db.query(models.Product).get(int(i)) for i in m.get("merge") or []) if o and keep and o.id != keep.id]
+        if keep and others:
+            product_merge.merge(db, keep, others, current.username)
+            merged += len(others)
+            gone |= {o.id for o in others}
     n = 0
     for it in payload.items:
+        if int(it.get("id") or 0) in gone:
+            continue
         p = db.query(models.Product).get(int(it.get("id") or 0))
         name = " ".join(str(it.get("name") or "").upper().split())[:255]
         cat = str(it.get("category") or "")
@@ -215,6 +256,8 @@ def update_product(product_id: int, payload: schemas.ProductCreate, db: Session 
     clash = db.query(models.Product).filter(models.Product.sku == data["sku"], models.Product.id != product_id).first()
     if clash:
         raise HTTPException(status_code=400, detail="SKU already used by " + clash.name)
+    if (data.get("name") or "").upper() != (product.name or "").upper():
+        _no_twin(db, data, product_id)
     for key in ("product_type", "description", "features", "series", "variant", "options", "factory_ref", "segment"):
         if key not in payload.model_fields_set:
             data.pop(key)  # not sent (no longer / not on that form): keep what's stored

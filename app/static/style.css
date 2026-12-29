@@ -1654,3 +1654,8 @@ table.types-table .tt-remind { width: 64px; }
 .tn-chg { color: var(--amber-deep); }
 .tn-card .modal-foot { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
 .seg-chips { margin: 0 0 10px; }
+.tn-keep { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.tn-keep input { width: auto; margin: 0; }
+.tn-merge { color: var(--amber-deep); margin-top: 2px; }
+.tn-dupnote { color: var(--amber-deep); }
+.tn-merging .tn-name, .tn-merging .tn-sku, .tn-merging .tn-cat { opacity: .35; pointer-events: none; }

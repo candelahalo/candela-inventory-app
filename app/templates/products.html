@@ -353,15 +353,20 @@ async function openTidy() {
   if (!tnRows.length) { out.innerHTML = '<p class="sd-ok">All light fitting names already follow the pattern.</p>'; return; }
   const catSel = (cur, i) => `<select class="tn-cat" data-i="${i}">${PRODUCT_CATEGORIES.filter(c => divisionOf(c) === 'lighting')
     .map(c => `<option${c === cur ? ' selected' : ''}>${escHtml(c)}</option>`).join('')}</select>`;
-  out.innerHTML = `<p class="cs-sum"><b>${tnRows.length}</b> products would change · <b id="tn-n"></b> ticked
-      ${tnRows.some(r => r.same_as) ? ' · <span class="overdue-text">⚠ unticked ones end up with the same name as another product: they differ only by CCT / finish. Keep one and use its options, or edit the name.</span>' : ''}</p>
+  // the same item twice: keep the most used one, the others merge into it
+  const keeper = {};
+  tnRows.forEach((r, i) => { if (r.group && (keeper[r.group] == null || r.used > tnRows[keeper[r.group]].used)) keeper[r.group] = i; });
+  const groups = Object.keys(keeper).length;
+  out.innerHTML = `<p class="cs-sum"><b>${tnRows.length}</b> products · <b id="tn-n"></b> ticked
+      ${groups ? ` · <span class="tn-dupnote">${groups} item${groups === 1 ? ' is' : 's are'} in twice (same light, other CCT / finish): the one marked <b>Keep</b> stays, the others merge into it — their quotes, orders and stock move over.</span>` : ''}</p>
     <div class="tn-wrap"><table class="imp-table"><thead><tr><th class="td-check"><input type="checkbox" id="tn-all" checked></th><th>Now</th><th>New name</th><th>New SKU</th><th>Category</th><th></th></tr></thead><tbody>
-    ${tnRows.map((r, i) => `<tr class="${r.same_as ? 'tn-dup' : ''}"><td class="td-check"><input type="checkbox" class="tn-tick" data-i="${i}" ${r.same_as ? '' : 'checked'}></td>
+    ${tnRows.map((r, i) => `<tr class="${r.group ? 'tn-dup' : ''}${r.group && keeper[r.group] !== i ? ' tn-merging' : ''}"><td class="td-check"><input type="checkbox" class="tn-tick" data-i="${i}" checked></td>
       <td>${escHtml(r.name)}<div class="sub mono">${escHtml(r.sku)}</div><div class="sub">${escHtml([r.brand, r.category].filter(Boolean).join(' · '))}</div></td>
       <td><input class="tn-name mono" data-i="${i}" value="${escHtml(r.new_name)}"></td>
       <td><input class="tn-sku mono" data-i="${i}" value="${escHtml(r.new_sku)}"></td>
       <td>${catSel(r.new_category, i)}${r.new_category !== r.category ? '<div class="sub tn-chg">changes</div>' : ''}</td>
-      <td class="sub">${escHtml(r.notes.join(' · '))}${r.same_as ? `<div class="overdue-text">same name as ${r.same_as} other${r.same_as === 1 ? '' : 's'}</div>` : ''}</td></tr>`).join('')}
+      <td class="sub">${escHtml(r.notes.join(' · '))}${r.group ? `<label class="tn-keep"><input type="radio" name="keep-${escHtml(r.group)}" value="${i}"${keeper[r.group] === i ? ' checked' : ''}> Keep this one</label>
+        <div class="tn-merge"${keeper[r.group] === i ? ' hidden' : ''}>merges into the kept one${r.used ? ` · used ${r.used}×` : ''}</div>` : ''}</td></tr>`).join('')}
     </tbody></table></div>`;
   const count = () => {
     const n = document.querySelectorAll('.tn-tick:checked').length;
@@ -369,7 +374,13 @@ async function openTidy() {
     const b = document.getElementById('tn-save'); b.disabled = !n; b.textContent = n ? `Apply to ${n} product${n === 1 ? '' : 's'}` : 'Apply';
   };
   document.getElementById('tn-all').addEventListener('change', e => { document.querySelectorAll('.tn-tick').forEach(c => { c.checked = e.target.checked; }); count(); });
-  out.addEventListener('change', e => { if (e.target.classList.contains('tn-tick')) count(); });
+  out.addEventListener('change', e => {
+    if (e.target.classList.contains('tn-tick')) count();
+    if (e.target.type === 'radio') document.querySelectorAll(`input[name="${e.target.name}"]`).forEach(x => {
+      x.closest('td').querySelector('.tn-merge').hidden = x.checked;
+      x.closest('tr').classList.toggle('tn-merging', !x.checked);
+    });
+  });
   // editing a new name keeps its SKU in step: brand code + the name
   out.addEventListener('input', e => {
     if (!e.target.classList.contains('tn-name')) return;
@@ -381,15 +392,19 @@ async function openTidy() {
 }
 function closeTidy() { document.getElementById('tn-overlay').classList.remove('open'); }
 document.getElementById('tn-save').addEventListener('click', async () => {
-  const items = [...document.querySelectorAll('.tn-tick:checked')].map(c => {
-    const i = c.dataset.i;
-    return { id: tnRows[i].id, name: document.querySelector(`.tn-name[data-i="${i}"]`).value, category: document.querySelector(`.tn-cat[data-i="${i}"]`).value,
-      sku: document.querySelector(`.tn-sku[data-i="${i}"]`).value };
-  });
-  if (!confirm(`Rename ${items.length} product${items.length === 1 ? '' : 's'} (name and SKU)? Prices, stock and quotes stay as they are.`)) return;
+  const ticked = [...document.querySelectorAll('.tn-tick:checked')].map(c => +c.dataset.i);
+  const keepOf = g => +((document.querySelector(`input[name="keep-${CSS.escape(g)}"]:checked`) || {}).value);
+  const merges = {};
+  ticked.forEach(i => { const r = tnRows[i]; if (r.group && keepOf(r.group) !== i) (merges[r.group] = merges[r.group] || []).push(r.id); });
+  const items = ticked.filter(i => !tnRows[i].group || keepOf(tnRows[i].group) === i).map(i => ({ id: tnRows[i].id,
+    name: document.querySelector(`.tn-name[data-i="${i}"]`).value, category: document.querySelector(`.tn-cat[data-i="${i}"]`).value,
+    sku: document.querySelector(`.tn-sku[data-i="${i}"]`).value }));
+  const mergeList = Object.entries(merges).map(([g, ids]) => ({ keep: tnRows[keepOf(g)].id, merge: ids }));
+  const nMerge = mergeList.reduce((a, m) => a + m.merge.length, 0);
+  if (!confirm(`Rename ${items.length} product${items.length === 1 ? '' : 's'} (name and SKU)${nMerge ? ` and merge ${nMerge} duplicate${nMerge === 1 ? '' : 's'} into the kept one${nMerge === 1 ? '' : 's'}` : ''}?\nPrices stay; quotes, orders and stock follow.`)) return;
   try {
-    const r = await api('/products/tidy-names', { method: 'POST', body: JSON.stringify({ items }) });
-    closeTidy(); toast(`${r.changed} products renamed`); location.reload();
+    const r = await api('/products/tidy-names', { method: 'POST', body: JSON.stringify({ items, merges: mergeList }) });
+    closeTidy(); toast(`${r.changed} products renamed${r.merged ? `, ${r.merged} merged` : ''}`); location.reload();
   } catch (err) { toast(err.message, true); }
 });
 document.getElementById('tidy-btn').addEventListener('click', openTidy);
