@@ -13,6 +13,7 @@
           <option value="">— set from country</option><option value="europe">Europe</option><option value="local">Local (UAE)</option>
           <option value="china">China</option><option value="other">Other</option></select></div>
         <div class="field"><label>Website</label><input name="website" placeholder="www…"></div>
+        <div class="field"><label>TRN (VAT no.)</label><input name="trn" maxlength="30"></div>
       </div>
       <h3 class="sf-h">Contact</h3>
       <div class="form-grid">
@@ -78,7 +79,7 @@ function openSupplierForm(s) {
   document.getElementById('sf-title').textContent = s ? 'Edit ' + s.name : 'Add supplier';
   f.id.value = s ? s.id : '';
   sfOldName = s ? s.name : '';
-  ['name', 'brands', 'country', 'website', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+  ['name', 'brands', 'country', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
    'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { if (s && f[k]) f[k].value = s[k] || ''; });
   f.region.value = s ? (s.region || '') : '';
   sfRegionTouched = !!(s && s.region && s.region !== regionForCountry(s.country));
@@ -97,7 +98,7 @@ document.getElementById('sf-form').name.addEventListener('input', e => {
 document.getElementById('sf-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, body = {};
-  ['name', 'brands', 'country', 'region', 'website', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+  ['name', 'brands', 'country', 'region', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
    'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { body[k] = f[k].value; });
   body.rename_everywhere = f.rename_everywhere.checked;
   const btn = document.getElementById('sf-save'); btn.disabled = true;

@@ -30,7 +30,7 @@ DOC_TYPES = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jp
              ".xls": "application/vnd.ms-excel",
              ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 MAX = 20 * 1024 * 1024
-FIELDS = ("contact_person", "email", "phone", "country", "website", "address", "brands",
+FIELDS = ("contact_person", "email", "phone", "country", "website", "address", "brands", "trn",
           "currency", "payment_terms", "lead_time", "incoterm", "bank_name", "account_name", "iban", "swift", "notes")
 BANK = ("bank_name", "account_name", "iban", "swift")
 REGIONS = ("europe", "local", "china", "other")
@@ -130,6 +130,172 @@ def regions(user: models.User = Depends(auth.get_current_user)):
     """Countries per region, so the form can set the region as the country is typed."""
     return {"europe": sorted(EUROPE), "local": sorted(LOCAL), "china": sorted(CHINA)}
 
+# ---- delete several at once ----
+
+class IdsIn(BaseModel):
+    ids: list[int]
+
+
+@router.post("/delete-many")
+def delete_many(payload: IdsIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    files, n = [], 0
+    for s in db.query(models.Supplier).filter(models.Supplier.id.in_(payload.ids or [0])).all():
+        files += _delete(db, s, user)
+        n += 1
+    db.commit()
+    _remove_files(files)
+    return {"deleted": n}
+
+
+# ---- import the vendor list exported from Zoho (Books / Inventory): preview, then save ----
+
+IMPORT_FIELDS = ("contact_person", "email", "phone", "country", "address", "currency", "payment_terms", "trn", "website")
+COUNTRY_FIX = {"u.a.e": "United Arab Emirates", "u.a.e.": "United Arab Emirates", "uae": "United Arab Emirates",
+               "u.s.a": "USA", "u.s.a.": "USA", "united states": "USA", "uk": "United Kingdom", "u.k": "United Kingdom"}
+SUPPLY_FIX = {"DU": "United Arab Emirates", "AZ": "United Arab Emirates", "SH": "United Arab Emirates",
+              "AJ": "United Arab Emirates", "RA": "United Arab Emirates", "FU": "United Arab Emirates",
+              "UM": "United Arab Emirates", "KW": "Kuwait", "SA": "Saudi Arabia", "OM": "Oman", "QA": "Qatar", "BH": "Bahrain"}
+LEGAL = {"llc", "l l c", "fzco", "fze", "fzc", "fz", "co", "ltd", "limited", "trading", "tr", "est", "srl", "spa",
+         "gmbh", "bv", "inc", "pte", "company", "the"}
+
+
+def _key(name):
+    """A supplier name for matching: lower case, letters and digits, without LLC / FZCO / Trading and the like."""
+    import re
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower().replace("l.l.c", "llc")).split()
+    core = [w for w in words if w not in LEGAL]
+    return " ".join(core or words)
+
+
+def _cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
+def _read_rows(data: bytes, filename: str):
+    import csv
+    import io
+    if filename.lower().endswith(".csv"):
+        text = data.decode("utf-8-sig", errors="replace")
+        rows = list(csv.reader(io.StringIO(text)))
+    else:
+        import openpyxl
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Could not read the file. Export the vendors from Zoho as XLSX or CSV.")
+        rows = [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
+    if not rows:
+        raise HTTPException(status_code=400, detail="The file is empty")
+    head = [_cell(h).lower() for h in rows[0]]
+    return [{head[i]: _cell(v) for i, v in enumerate(r) if i < len(head) and head[i]} for r in rows[1:]]
+
+
+def _vendor(r):
+    """One Zoho vendor row as supplier fields."""
+    g = lambda *ks: next((r[k] for k in ks if r.get(k)), "")
+    name = g("display name", "company name", "contact name", "vendor name", "name")
+    contact = " ".join(x for x in (g("first name"), g("last name")) if x)
+    cur = g("currency code", "currency").upper()[:3]
+    country = g("billing country", "shipping country", "country")
+    country = COUNTRY_FIX.get(country.lower(), country)
+    if not country:
+        country = SUPPLY_FIX.get(g("source of supply").upper(), "")
+    if not country and cur == "AED":
+        country = "United Arab Emirates"  # no country in Zoho, paid in dirhams: a local supplier
+    terms = g("payment terms label", "payment terms")
+    if terms.lower() == "due on receipt":
+        terms = "Due on receipt"
+    address = g("billing address", "shipping address")
+    extra = [g("billing city"), g("billing state"), g("billing code")]
+    address = ", ".join(x for x in [address.replace("\n", ", ").strip(", ")] + extra if x)
+    return {
+        "zoho_id": g("contact id"), "name": name[:255],
+        "contact_person": contact, "email": g("emailid", "email", "email id"),
+        "phone": g("mobilephone", "phone", "mobile phone", "work phone"),
+        "country": country, "address": address[:1000], "currency": cur if len(cur) == 3 else "",
+        "payment_terms": terms, "trn": g("tax registration number", "trn", "vat registration number")[:30],
+        "website": g("website"), "status": g("status"),
+    }
+
+
+def _import_plan(db, data, filename):
+    rows = [v for v in (_vendor(r) for r in _read_rows(data, filename)) if v["name"]]
+    if not rows:
+        raise HTTPException(status_code=400, detail="No vendor names found. Is this the vendor export from Zoho?")
+    sups = db.query(models.Supplier).all()
+    by_zoho = {s.zoho_id: s for s in sups if s.zoho_id}
+    by_key = {}
+    for s in sups:
+        by_key.setdefault(_key(s.name), s)
+    seen, out = {}, []
+    for i, v in enumerate(rows):
+        k = _key(v["name"])
+        s = by_zoho.get(v["zoho_id"]) or by_key.get(k)
+        fills = [f for f in IMPORT_FIELDS if v[f] and s is not None and not getattr(s, f)]
+        if k in seen:
+            action = "duplicate"
+        elif s is None:
+            action = "new"
+        else:
+            action = "update" if fills or (v["zoho_id"] and not s.zoho_id) else "same"
+        seen.setdefault(k, i)
+        out.append({**v, "row": i, "action": action, "fills": fills,
+                    "match": {"id": s.id, "name": s.name} if s is not None else None,
+                    "region": region_for(v["country"]) or ""})
+    return out
+
+
+@router.post("/import/preview")
+async def import_preview(file: UploadFile = File(...), db: Session = Depends(get_db),
+                         user: models.User = Depends(auth.get_current_user)):
+    data = await file.read()
+    if len(data) > MAX:
+        raise HTTPException(status_code=400, detail="File too big (20 MB max)")
+    plan = _import_plan(db, data, file.filename or "")
+    return {"rows": plan, "count": {a: sum(1 for r in plan if r["action"] == a) for a in ("new", "update", "same", "duplicate")}}
+
+
+@router.post("/import/save")
+async def import_save(file: UploadFile = File(...), rows: str = Form(...), db: Session = Depends(get_db),
+                      user: models.User = Depends(auth.get_current_user)):
+    """Saves the ticked rows (their numbers in `rows`, comma separated). New suppliers are added;
+    a supplier already in the app only gets its empty fields filled."""
+    data = await file.read()
+    if len(data) > MAX:
+        raise HTTPException(status_code=400, detail="File too big (20 MB max)")
+    want = {int(x) for x in rows.split(",") if x.strip().isdigit()}
+    added = updated = 0
+    made = {}
+    for v in _import_plan(db, data, file.filename or ""):
+        if v["row"] not in want or v["action"] in ("same", "duplicate"):
+            continue
+        if v["action"] == "new":
+            k = _key(v["name"])
+            if k in made:
+                continue
+            s = models.Supplier(name=v["name"], zoho_id=v["zoho_id"] or None, region=v["region"] or None,
+                                **{f: (v[f] or None) for f in IMPORT_FIELDS})
+            db.add(s)
+            made[k] = s
+            added += 1
+        else:
+            s = db.get(models.Supplier, v["match"]["id"])
+            for f in v["fills"]:
+                setattr(s, f, v[f])
+            if v["zoho_id"] and not s.zoho_id:
+                s.zoho_id = v["zoho_id"]
+            if not s.region:
+                s.region = region_for(s.country)
+            updated += 1
+    db.flush()
+    log_activity(db, user.username, "supplier", None, "Zoho import", "imported", f"{added} added, {updated} updated")
+    db.commit()
+    return {"added": added, "updated": updated}
+
 
 @router.get("/{sid}")
 def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
@@ -160,6 +326,7 @@ class SupplierIn(BaseModel):
     phone: str = ""
     country: str = ""
     region: str = ""
+    trn: str = ""
     website: str = ""
     address: str = ""
     brands: str = ""
@@ -185,12 +352,12 @@ def _apply(db, s, p: SupplierIn, admin):
     cur = p.currency.strip().upper()
     if cur and len(cur) != 3:
         raise HTTPException(status_code=400, detail="Currency: a 3-letter code, e.g. EUR")
-    lim = {"address": 1000, "brands": 1000, "notes": 4000, "currency": 3, "iban": 60, "swift": 20}
+    lim = {"address": 1000, "brands": 1000, "notes": 4000, "currency": 3, "iban": 60, "swift": 20, "trn": 30}
     for f in FIELDS:
         if f in BANK and not admin:
             continue  # only admins see or change bank details
         v = getattr(p, f).strip()
-        setattr(s, f, (v.upper() if f in ("currency", "iban", "swift") else v)[:lim.get(f, 255)] or None)
+        setattr(s, f, (v.upper() if f in ("currency", "iban", "swift", "trn") else v)[:lim.get(f, 255)] or None)
     reg = p.region.strip().lower()
     s.region = reg if reg in REGIONS else region_for(s.country)
     return name
@@ -227,19 +394,26 @@ def update_supplier(sid: int, payload: SupplierIn, db: Session = Depends(get_db)
     return get_supplier(s.id, db, user)
 
 
-@router.delete("/{sid}", status_code=204)
-def delete_supplier(sid: int, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
-    if not _is_admin(user):
-        raise HTTPException(status_code=403, detail="Only an admin can delete a supplier")
-    s = _get(db, sid)
-    for d in s.documents:
-        try:
-            os.remove(d.file_path)
-        except OSError:
-            pass
+def _delete(db, s, user):
+    files = [d.file_path for d in s.documents]
     log_activity(db, user.username, "supplier", s.id, s.name, "deleted", "products and orders keep the name")
     db.delete(s)
+    return files
+
+
+def _remove_files(files):
+    for f in files:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+@router.delete("/{sid}", status_code=204)
+def delete_supplier(sid: int, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    files = _delete(db, _get(db, sid), user)
     db.commit()
+    _remove_files(files)  # only once the delete is saved
 
 
 # ---- documents: price lists, catalogues, agreements ----

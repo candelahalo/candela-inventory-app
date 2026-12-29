@@ -1622,3 +1622,14 @@ table.types-table .tt-remind { width: 64px; }
 .sd-box h3 { font-size: 14px; margin: 0 0 6px; }
 .sd-up { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .sd-up-title { min-width: 240px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+
+/* Suppliers: import from Zoho */
+.modal-card.zi-card { width: min(1000px, calc(100vw - 32px)); max-width: none; display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.zi-pick { margin-bottom: 8px; }
+#zi-out { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.zi-tools { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
+.zi-tools input[type=search] { flex: 1; max-width: 360px; }
+.zi-wrap { flex: 1 1 auto; min-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; }
+.zi-wrap thead th { position: sticky; top: 0; background: var(--white); z-index: 1; }
+.zi-off td { color: var(--muted); }
+.zi-card .modal-foot { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }

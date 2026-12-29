@@ -36,7 +36,7 @@ function infoBox(title, rows) {
 function render() {
   document.getElementById('sd-name').textContent = S.name;
   document.getElementById('sd-sub').textContent = [S.brands, S.country, S.region && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier';
-  document.getElementById('sd-del').style.display = isAdmin ? '' : 'none';
+  document.getElementById('sd-del').style.display = '';
   const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
   document.getElementById('sd-kpis').innerHTML = kpi(S.orders, 'Orders') + kpi(S.open_orders, 'Open orders')
     + (isAdmin ? kpi(fmtNum(S.spend_year || 0, 2), `AED spent in ${new Date().getFullYear()}`) : '')
@@ -44,7 +44,7 @@ function render() {
   const web = S.website ? `<a href="${/^https?:/.test(S.website) ? esc(S.website) : 'https://' + esc(S.website)}" target="_blank" rel="noopener">${esc(S.website)}</a>` : '';
   document.getElementById('sd-info').innerHTML =
     infoBox('Contact', [['Person', esc(S.contact_person)], ['Email', S.email ? `<a href="mailto:${esc(S.email)}">${esc(S.email)}</a>` : ''],
-      ['Phone', esc(S.phone)], ['Website', web], ['Address', esc(S.address).replace(/\n/g, '<br>')]])
+      ['Phone', esc(S.phone)], ['Website', web], ['TRN', S.trn ? `<span class="mono">${esc(S.trn)}</span>` : ''], ['Address', esc(S.address).replace(/\n/g, '<br>')]])
     + infoBox('Trading terms', [['Currency', esc(S.currency)], ['Incoterm', esc(S.incoterm)], ['Payment', esc(S.payment_terms)],
       ['Lead time', esc(S.lead_time)], ['Notes', esc(S.notes).replace(/\n/g, '<br>')]])
     + (isAdmin ? infoBox('Bank details', [['Bank', esc(S.bank_name)], ['Account', esc(S.account_name)],

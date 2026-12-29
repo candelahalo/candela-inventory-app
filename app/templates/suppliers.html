@@ -6,12 +6,31 @@
     <h1>Suppliers</h1>
     <p>Who you buy from: contacts, trading terms, orders and price lists.</p>
   </div>
-  <div class="head-actions"><button class="btn" id="add-btn">+ Add supplier</button></div>
+  <div class="head-actions">
+    <button class="btn btn-ghost" id="zi-btn">Import from Zoho</button>
+    <button class="btn" id="add-btn">+ Add supplier</button>
+  </div>
 </div>
 
 <div class="tabs cat-tabs" id="region-tabs" role="tablist"></div>
 <div class="kpis" id="sup-kpis"></div>
+<div class="bulk-bar" id="bulk-bar" hidden></div>
 <div class="panel"><div id="sup-table"></div></div>
+
+<!-- Import the vendor list exported from Zoho -->
+<div id="zi-overlay" class="modal-overlay" onclick="if (event.target === this) closeZoho()">
+  <div class="modal-card zi-card" role="dialog" aria-modal="true" aria-labelledby="zi-title">
+    <h2 id="zi-title">Import suppliers from Zoho</h2>
+    <p class="modal-sub">In Zoho: Purchases → Vendors → ⋮ → Export Vendors (XLSX or CSV). Nothing is saved until you press Import.
+      Untick the vendors you don't need. A supplier already here only gets its empty fields filled.</p>
+    <div class="zi-pick"><input type="file" id="zi-file" accept=".xlsx,.csv"></div>
+    <div id="zi-out"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="closeZoho()">Cancel</button>
+      <button type="button" class="btn" id="zi-save" disabled>Import</button>
+    </div>
+  </div>
+</div>
 
 {% include "_supplier_form.html" %}
 {% endblock %}
@@ -60,6 +79,8 @@ function renderBody() {
         render: s => s.spend_year ? fmtNum(s.spend_year, 2) : '—' }] : []),
       { key: 'last', label: 'Last order', value: s => s.last_order || '', render: s => s.last_order ? fmtDate(s.last_order) : '—' },
     ],
+    select: { id: s => s.id, onChange: ids => bulkBar('bulk-bar', ids, 'supplier', deleteSuppliers,
+      () => { DataTable.clearSelection('suppliers'); render(); }) },
     actions: s => `<a class="btn btn-ghost btn-sm" href="/suppliers/view/${s.id}">Open</a>
       <button class="btn btn-ghost btn-sm" onclick="editSupplier(${s.id})">Edit</button>`,
   });
@@ -69,6 +90,97 @@ async function load() {
   try { sups = await api('/suppliers/'); render(); }
   catch (err) { document.getElementById('sup-table').innerHTML = `<p>${esc(err.message)}</p>`; }
 }
+async function deleteSuppliers(ids) {
+  const names = sups.filter(s => ids.includes(s.id)).map(s => s.name);
+  if (!confirm(`Delete ${ids.length} supplier${ids.length === 1 ? '' : 's'}?\n\n${names.slice(0, 12).join('\n')}${names.length > 12 ? `\n… and ${names.length - 12} more` : ''}\n\nTheir products and orders keep the supplier name; their documents are removed.`)) return;
+  try {
+    const r = await api('/suppliers/delete-many', { method: 'POST', body: JSON.stringify({ ids }) });
+    DataTable.clearSelection('suppliers'); bulkBar('bulk-bar', [], 'supplier');
+    toast(`${r.deleted} supplier${r.deleted === 1 ? '' : 's'} deleted`); load();
+  } catch (err) { toast(err.message, true); }
+}
+
+// ---- Import from Zoho: preview with a tick per vendor, then save the ticked ones ----
+let ziFile = null, ziRows = [], ziTick = new Set(), ziFilter = '';
+const ZI_LABEL = { new: ['New', 'imp-new'], update: ['Fills empty fields', 'imp-upd'], same: ['Already here', 'imp-have'], duplicate: ['Twice in file', 'imp-chk'] };
+function openZoho() {
+  ziFile = null; ziRows = []; ziTick = new Set(); ziFilter = '';
+  document.getElementById('zi-file').value = '';
+  document.getElementById('zi-out').innerHTML = '';
+  document.getElementById('zi-save').disabled = true;
+  document.getElementById('zi-save').textContent = 'Import';
+  document.getElementById('zi-overlay').classList.add('open');
+}
+function closeZoho() { document.getElementById('zi-overlay').classList.remove('open'); }
+function ziShown() {
+  const q = ziFilter.trim().toLowerCase();
+  return ziRows.filter(r => !q || [r.name, r.country, r.contact_person, r.email].join(' ').toLowerCase().includes(q));
+}
+function ziTickShown(on) { ziShown().forEach(r => { if (r.action === 'new' || r.action === 'update') on ? ziTick.add(r.row) : ziTick.delete(r.row); }); ziRender(); }
+function ziToggle(row, on) { on ? ziTick.add(row) : ziTick.delete(row); ziCount(); }
+function ziCount() {
+  const b = document.getElementById('zi-save');
+  b.disabled = !ziTick.size;
+  b.textContent = ziTick.size ? `Import ${ziTick.size} supplier${ziTick.size === 1 ? '' : 's'}` : 'Import';
+  const c = document.getElementById('zi-ticked'); if (c) c.textContent = ziTick.size;
+}
+function ziRender() {
+  const n = a => ziRows.filter(r => r.action === a).length;
+  const rows = ziShown().map(r => {
+    const can = r.action === 'new' || r.action === 'update', [lab, cls] = ZI_LABEL[r.action];
+    const note = r.action === 'update' ? `<div class="sub">${esc(r.match.name)}: adds ${r.fills.map(f => f.replace('_', ' ')).join(', ') || 'Zoho link'}</div>`
+      : r.action === 'same' ? `<div class="sub">${esc(r.match.name)}</div>` : '';
+    return `<tr class="${can ? '' : 'zi-off'}"><td class="td-check"><input type="checkbox" ${can ? '' : 'disabled'} ${ziTick.has(r.row) ? 'checked' : ''}
+        onchange="ziToggle(${r.row}, this.checked)"></td>
+      <td>${esc(r.name)}${r.trn ? `<div class="sub">TRN ${esc(r.trn)}</div>` : ''}</td>
+      <td>${esc(r.country || '—')}<div class="sub">${r.region ? REGION_LABELS[r.region] : 'Region not set'}</div></td>
+      <td>${esc(r.currency || '')}</td>
+      <td>${esc(r.contact_person || '')}${r.email ? `<div class="sub">${esc(r.email)}</div>` : ''}${r.phone ? `<div class="sub">${esc(r.phone)}</div>` : ''}</td>
+      <td><span class="badge ${cls}">${lab}</span>${note}</td></tr>`;
+  }).join('');
+  document.getElementById('zi-out').innerHTML = `
+    <p class="cs-sum"><strong>${ziRows.length}</strong> vendors in the file · ${n('new')} new · ${n('update')} already here, with details to add
+      ${n('same') ? `· ${n('same')} already here` : ''}${n('duplicate') ? ` · ${n('duplicate')} twice in the file (skipped)` : ''} · <strong id="zi-ticked">${ziTick.size}</strong> ticked</p>
+    <div class="zi-tools">
+      <input type="search" id="zi-q" placeholder="Search name, country, contact…" value="${esc(ziFilter)}">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="ziTickShown(true)">Tick all shown</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="ziTickShown(false)">Untick all shown</button>
+    </div>
+    <div class="zi-wrap"><table class="imp-table"><thead><tr><th></th><th>Vendor</th><th>Country</th><th>Currency</th><th>Contact</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" class="muted">Nothing matches.</td></tr>'}</tbody></table></div>`;
+  const q = document.getElementById('zi-q');
+  q.addEventListener('input', e => { ziFilter = e.target.value; const pos = e.target.selectionStart; ziRender();
+    const nq = document.getElementById('zi-q'); nq.focus(); nq.setSelectionRange(pos, pos); });
+  ziCount();
+}
+document.getElementById('zi-file').addEventListener('change', async e => {
+  ziFile = e.target.files[0] || null;
+  if (!ziFile) return;
+  const out = document.getElementById('zi-out');
+  out.innerHTML = '<p class="muted">Reading the file…</p>';
+  const fd = new FormData(); fd.append('file', ziFile);
+  try {
+    const res = await fetch('/suppliers/import/preview', { method: 'POST', headers: authHeaders(), body: fd });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.detail || 'Could not read the file');
+    ziRows = r.rows;
+    ziTick = new Set(ziRows.filter(x => x.action === 'new' || x.action === 'update').map(x => x.row));
+    ziRender();
+  } catch (err) { out.innerHTML = `<p class="overdue-text">${esc(err.message)}</p>`; }
+});
+document.getElementById('zi-save').addEventListener('click', async () => {
+  const b = document.getElementById('zi-save');
+  b.disabled = true; b.textContent = 'Importing…';
+  const fd = new FormData(); fd.append('file', ziFile); fd.append('rows', [...ziTick].join(','));
+  try {
+    const res = await fetch('/suppliers/import/save', { method: 'POST', headers: authHeaders(), body: fd });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.detail || 'Import failed');
+    closeZoho(); toast(`${r.added} suppliers added${r.updated ? `, ${r.updated} updated` : ''}`); load();
+  } catch (err) { toast(err.message, true); ziCount(); }
+});
+document.getElementById('zi-btn').addEventListener('click', openZoho);
+
 function editSupplier(id) { openSupplierForm(sups.find(s => s.id === id)); }
 document.getElementById('add-btn').addEventListener('click', () => openSupplierForm(null));
 onSupplierSaved = () => load();
