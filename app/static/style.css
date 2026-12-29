@@ -1525,7 +1525,7 @@ table.qc-table .num { text-align: right; }
 table.qc-table tfoot td { border-top: 2px solid var(--line); border-bottom: 0; padding-top: 10px; }
 .qc-in { width: 100%; min-width: 54px; padding: 4px 5px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .qc-in.num { text-align: right; }
-.qc-sup { min-width: 78px; }
+.qc-sup { min-width: 150px; }
 .qc-cur { min-width: 58px; }
 .qc-pct { min-width: 44px; }
 .qc-price { min-width: 72px; font-weight: 600; }
@@ -1641,3 +1641,4 @@ table.types-table .tt-remind { width: 64px; }
 #fw-chips { margin: 0 0 10px; }
 .li-opt-in { display: flex; gap: 4px; align-items: center; }
 .li-ral { width: 74px; padding: 4px 6px; font-size: 13px; }
+.qc-ref { display: block; margin-top: 4px; min-width: 150px; width: 100%; font-size: 12px; color: var(--muted); }

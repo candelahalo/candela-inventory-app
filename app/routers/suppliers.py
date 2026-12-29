@@ -424,7 +424,7 @@ def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = De
                         "project_id": o.project_id, "project": o.project.name if o.project else None,
                         "currency": o.currency or "AED", **({"total": round(o.total, 2), "total_aed": (lambda v: round(v, 2) if v is not None else None)(goods_aed(o, rates))} if admin else {})}
                        for o in orders],
-        "product_list": [{"id": p.id, "sku": p.sku, "name": p.name, "category": p.category, "brand": p.brand,
+        "product_list": [{"id": p.id, "sku": p.sku, "name": p.name, "category": p.category, "brand": p.brand, "factory_ref": p.factory_ref,
                           **({"cost_amount": p.cost_amount, "cost_currency": p.cost_currency, "cost_price": p.cost_price,
                               "selling_price": p.selling_price} if admin else {})} for p in prods],
         "documents": docs,

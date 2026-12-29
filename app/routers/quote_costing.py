@@ -67,6 +67,7 @@ def _row(it, rate_map):
         "name": _name(it), "sku": it.product.sku if it.product is not None else "",
         "product_id": it.product_id, "qty": it.quantity, "unit": it.unit or (it.product.unit if it.product is not None else "") or "pcs",
         "supplier": it.supplier or (it.product.supplier if it.product is not None else "") or "",
+        "supplier_ref": it.supplier_ref or (it.product.factory_ref if it.product is not None else "") or "",
         "supplier_price": it.supplier_price, "supplier_currency": cur,
         "fx_rate": _rate(it, cur, rate_map, ship),
         "ship_pct": ship,
@@ -152,6 +153,7 @@ class LineIn(BaseModel):
     type_code: str = ""
     qty: Optional[int] = None
     supplier: Optional[str] = None
+    supplier_ref: Optional[str] = None   # the factory's name / model, for our reference
     supplier_price: Optional[float] = None
     supplier_currency: Optional[str] = None
     fx_rate: Optional[float] = None
@@ -212,6 +214,9 @@ def save_sheet(qid: int, payload: SheetIn, db: Session = Depends(get_db),
         if cur and cur not in fx.CURRENCIES:
             raise HTTPException(status_code=400, detail=f"Currency must be one of {', '.join(fx.CURRENCIES)}")
         it.supplier = (ln.supplier or "").strip()[:120] or None
+        it.supplier_ref = (ln.supplier_ref or "").strip()[:255] or None
+        if it.supplier_ref and it.product is not None and not it.product.factory_ref:
+            it.product.factory_ref = it.supplier_ref  # first time known: kept on the product too
         it.supplier_currency = cur
         it.supplier_price = ln.supplier_price or None
         it.fx_rate = 1.0 if cur == "AED" else ln.fx_rate

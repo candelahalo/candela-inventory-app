@@ -461,7 +461,7 @@ def _products(db, sheet, user, save=False):
                 sku, n = f"{base[:60]}-{n}", n + 1
             prod = models.Product(
                 sku=sku, name=name, brand=d["brand"], category=d["category"], product_type=d["product_type"],
-                supplier=ln["supplier"] or None, unit="m" if ln["unit"] == "m" else "pcs",
+                supplier=ln["supplier"] or None, factory_ref=(ln.get("supplier_ref") or None), unit="m" if ln["unit"] == "m" else "pcs",
                 cost_currency="AED", cost_amount=round(ln["unit_cost"], 4), landed_pct=0.0, cost_price=round(ln["unit_cost"], 4),
                 selling_price=ln["unit_price"], reorder_level=0, is_active=True, spec_summary=d["spec"], match_key=key)
             if save and ln.get("image"):
@@ -474,6 +474,8 @@ def _products(db, sheet, user, save=False):
                 prod.is_active = True
             if not prod.supplier and ln["supplier"]:
                 prod.supplier = ln["supplier"]
+            if not prod.factory_ref and ln.get("supplier_ref"):
+                prod.factory_ref = ln["supplier_ref"]  # the factory's name / model, for our reference
             if save and not prod.image_path and ln.get("image"):
                 prod.image_path = _save_picture(ln["image"])
             if not prod.cost_price and ln["unit_cost"]:

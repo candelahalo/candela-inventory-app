@@ -115,7 +115,7 @@ def update_product(product_id: int, payload: schemas.ProductCreate, db: Session 
     clash = db.query(models.Product).filter(models.Product.sku == data["sku"], models.Product.id != product_id).first()
     if clash:
         raise HTTPException(status_code=400, detail="SKU already used by " + clash.name)
-    for key in ("product_type", "description", "features", "series", "variant", "options"):
+    for key in ("product_type", "description", "features", "series", "variant", "options", "factory_ref"):
         if key not in payload.model_fields_set:
             data.pop(key)  # not sent (no longer / not on that form): keep what's stored
     for key, value in data.items():

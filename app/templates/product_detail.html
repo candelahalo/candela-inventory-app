@@ -54,6 +54,7 @@
         <div class="field"><label>Category</label><select name="category"></select></div>
         <div class="field"><label>Brand</label><input name="brand"></div>
         <div class="field"><label>Usual supplier</label><input name="supplier" list="supplier-list" placeholder="Who we buy it from"><datalist id="supplier-list"></datalist></div>
+        <div class="field"><label>Factory name / model <span class="muted-label">(staff reference, never printed)</span></label><input name="factory_ref" maxlength="255" placeholder="e.g. SOPHIA PLUS SP01"></div>
         <div class="field"><label>Unit</label><input name="unit"></div>
         <div class="field"><label>Reorder level</label><input name="reorder_level" type="number"></div>
         <div class="field"><label>Cost price</label><div class="cost-row"><input name="cost_amount" type="number" step="0.01" min="0"><select name="cost_currency"><option>AED</option><option>USD</option><option>EUR</option></select></div><div class="cost-note"></div></div>
@@ -184,6 +185,7 @@ async function loadProduct() {
   if (form._updateCost) form._updateCost(); else wireCostFields(form);
   form.selling_price.value = product.selling_price;
   form.spec_summary.value = product.spec_summary || '';
+  form.factory_ref.value = product.factory_ref || '';
   form.description.value = product.description || '';
   form.features.value = product.features || '';
   applyKind();

@@ -60,7 +60,8 @@ function render() {
       <td class="qc-item">${!r.id && !r.product_id ? pickerHtml(r, i)
         : r.product_id ? `<a class="panel-link" href="/products/view/${r.product_id}">${esc(r.name)}</a>` : esc(r.name)}${r.sku ? `<div class="sub">${esc(r.sku)}</div>` : ''}${!r.id ? `<div class="sub qc-new">new line${r._from ? ' · ' + esc(r._from) : ''}</div>` : ''}</td>
       <td class="num">${locked ? r.qty : `<input class="qc-in num qc-qty" data-f="qty" type="number" min="1" step="1" value="${r.qty}">`}<div class="sub">${esc(r.unit)}</div></td>
-      <td><input class="qc-in qc-sup" data-f="supplier" value="${esc(r.supplier)}" placeholder="Supplier"></td>
+      <td><input class="qc-in qc-sup" data-f="supplier" value="${esc(r.supplier)}" placeholder="Supplier">
+        <input class="qc-in qc-ref" data-f="supplier_ref" value="${esc(r.supplier_ref || '')}" placeholder="Factory name / model" title="The factory's own name / model, for our reference. Never printed."></td>
       <td><input class="qc-in num" data-f="supplier_price" type="number" step="0.01" min="0" value="${r.supplier_price ?? ''}"></td>
       <td><select class="qc-in qc-cur" data-f="supplier_currency">${cur(r.supplier_currency)}</select></td>
       <td><input class="qc-in num qc-rate" data-f="fx_rate" type="number" step="0.001" min="0" value="${r.supplier_currency === 'AED' ? 1 : (r.fx_rate ?? '')}"${r.supplier_currency === 'AED' ? ' disabled' : ''}></td>
@@ -155,7 +156,7 @@ body.addEventListener('input', e => {
     const rate = tr.querySelector('[data-f=fx_rate]');
     if (r.supplier_currency === 'AED') { r.fx_rate = 1; rate.value = 1; rate.disabled = true; }
     else { rate.disabled = false; r.fx_rate = D.rates[r.supplier_currency] ?? r.fx_rate; rate.value = r.fx_rate ?? ''; }
-  } else if (f === 'supplier') r.supplier = e.target.value;
+  } else if (f === 'supplier' || f === 'supplier_ref') { r[f] = e.target.value; markDirty(); return; }
   else r[f] = e.target.value === '' ? null : parseFloat(e.target.value);
   refreshRow(i); refreshTotals(); markDirty();
 });
@@ -183,7 +184,7 @@ function pickerHtml(r, i) {
 async function useProduct(r, p) {
   const cur = (p.cost_currency || 'AED').toUpperCase();
   const hasCost = (p.cost_amount || p.cost_price) > 0;
-  Object.assign(r, { product_id: p.id, name: p.name, sku: p.sku, unit: p.unit || 'pcs', supplier: p.supplier || '',
+  Object.assign(r, { product_id: p.id, name: p.name, sku: p.sku, unit: p.unit || 'pcs', supplier: p.supplier || '', supplier_ref: p.factory_ref || '',
     supplier_price: hasCost ? (p.cost_amount ?? p.cost_price) : null, supplier_currency: hasCost ? cur : null,
     fx_rate: !hasCost ? null : cur === 'AED' ? 1 : (D.rates[cur] ?? null), ship_pct: hasCost ? (p.landed_pct ?? 0) : D.defaults.ship_pct,
     unit_cost: p.cost_price || 0, unit_price: p.selling_price || 0, _from: '' });
@@ -247,7 +248,7 @@ async function save() {
   btn.disabled = true;
   try {
     if (!D.lines.length) { toast('Add at least one line', true); btn.disabled = false; return; }
-    const lines = D.lines.map(r => ({ id: r.id, product_id: r.product_id, name: r.name || '', type_code: r.type_code || '', qty: r.qty, supplier: r.supplier, supplier_price: r.supplier_price, supplier_currency: r.supplier_currency,
+    const lines = D.lines.map(r => ({ id: r.id, product_id: r.product_id, name: r.name || '', type_code: r.type_code || '', qty: r.qty, supplier: r.supplier, supplier_ref: r.supplier_ref || null, supplier_price: r.supplier_price, supplier_currency: r.supplier_currency,
       fx_rate: r.fx_rate, ship_pct: r.ship_pct, target_margin: r.target_margin, unit_cost: calc(r).landed, unit_price: r.unit_price }));
     const res = await api('/quote-costing/' + QID, { method: 'PUT', body: JSON.stringify({ lines }) });
     D = res; dirty = false; render();

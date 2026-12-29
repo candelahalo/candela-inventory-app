@@ -44,6 +44,7 @@ class Product(Base):
     product_type = Column(String(40), index=True)  # e.g. "Spotlight", "Downlight", "Strip Light"
     brand = Column(String(120))
     supplier = Column(String(255))  # usual supplier; HALO is our own brand, made by several suppliers
+    factory_ref = Column(String(255))  # the maker's own name / model, e.g. SOPHIA PLUS SP01: staff reference, never printed
     # Fingerprint of the spec, so a product brought in from a PDF quotation is
     # recognised the next time the same item appears
     match_key = Column(String(500), index=True)

@@ -116,6 +116,7 @@ function renderProducts() {
     emptyMessage: 'No products have this supplier yet. Set the Supplier on a product to link it.',
     columns: [
       { key: 'name', label: 'Product', value: p => p.name, render: p => `<a class="panel-link" href="/products/view/${p.id}">${esc(p.name)}</a><div class="sub">${esc(p.sku)}</div>` },
+      { key: 'fref', label: 'Factory name / model', value: p => p.factory_ref || '', render: p => p.factory_ref ? esc(p.factory_ref) : '<span class="muted">—</span>' },
       { key: 'cat', label: 'Category', value: p => p.category || '', render: p => esc(p.category || '—') },
       { key: 'brand', label: 'Brand', value: p => p.brand || '', render: p => esc(p.brand || '—') },
       ...(isAdmin ? [
