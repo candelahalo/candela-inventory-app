@@ -6,7 +6,8 @@
       <input type="hidden" name="id">
       <h3 class="sf-h">Supplier</h3>
       <div class="form-grid">
-        <div class="field"><label>Name</label><input name="name" required placeholder="e.g. Quattrobi"></div>
+        <div class="field"><label>Name</label><input name="name" required placeholder="Full name, e.g. YANGZHOU HUACAI OPTO CO.,LTD"></div>
+        <div class="field"><label>Short name</label><input name="short_name" maxlength="60" placeholder="What you call them, e.g. COLORS" style="text-transform:uppercase"></div>
         <div class="field"><label>Type</label><select name="kind">
           <option value="goods">Product supplier</option><option value="logistics">Logistics (forwarder, courier, cargo)</option></select></div>
         <div class="field" id="sf-brands"><label>Brands</label><input name="brands" placeholder="Their own brand, e.g. Cevon, Tridonic (not HALO)" title="The supplier's own brands. HALO is ours: leave it out"></div>
@@ -73,6 +74,11 @@ function fromProducts(s, typed, cls) {
     : sold.charAt(0).toUpperCase() + sold.slice(1);
   return `<div class="${cls}" title="From the products linked to this supplier">${escHtml(txt)}</div>`;
 }
+// Short name first (what staff call them), full name under it
+function supplierNameHtml(s, href) {
+  const main = s.short_name || s.name;
+  return `<a class="panel-link" href="${href}">${escHtml(main)}</a>${s.short_name ? `<div class="sub muted">${escHtml(s.name)}</div>` : ''}`;
+}
 const REGION_LABELS = { europe: 'Europe', local: 'Local (UAE)', china: 'China', other: 'Other' };
 let onSupplierSaved = null, sfOldName = '', sfRegionMap = null, sfRegionTouched = false;
 function regionForCountry(c) {
@@ -104,7 +110,7 @@ function openSupplierForm(s, preset) {
   document.getElementById('sf-title').textContent = s ? 'Edit ' + s.name : 'Add supplier';
   f.id.value = s ? s.id : '';
   sfOldName = s ? s.name : '';
-  ['name', 'brands', 'items', 'country', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+  ['name', 'short_name', 'brands', 'items', 'country', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
    'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { if (s && f[k]) f[k].value = s[k] || ''; });
   f.region.value = s ? (s.region || '') : '';
   f.kind.value = s ? (s.kind || 'goods') : ((preset && preset.kind) || 'goods');
@@ -127,7 +133,7 @@ document.getElementById('sf-form').name.addEventListener('input', e => {
 document.getElementById('sf-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, body = {};
-  ['name', 'kind', 'brands', 'items', 'country', 'region', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+  ['name', 'short_name', 'kind', 'brands', 'items', 'country', 'region', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
    'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { body[k] = f[k].value; });
   body.rename_everywhere = f.rename_everywhere.checked;
   body.active = f.active.value === '1';

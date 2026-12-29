@@ -104,7 +104,7 @@ function renderForwarders() {
   const all = forwarders, act = all.filter(f => f.active), inact = all.filter(f => !f.active);
   document.getElementById('fw-chips').innerHTML = [['active', 'Active', act.length], ['inactive', 'Inactive', inact.length]]
     .map(([k, l, n]) => `<button type="button" class="chip${k === fwShow ? ' active' : ''}" onclick="setFwShow('${k}')">${l} <span class="n">${n}</span></button>`).join('');
-  document.getElementById('fw-names').innerHTML = act.map(f => `<option value="${esc(f.name)}">`).join('');
+  document.getElementById('fw-names').innerHTML = act.map(f => `<option value="${esc(f.short_name || f.name)}">${f.short_name ? esc(f.name) : ''}</option>`).join('');
   const rows = fwShow === 'active' ? act : inact;
   const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
   document.getElementById('fw-kpis').innerHTML = kpi(act.length, 'Active forwarders')
@@ -114,8 +114,8 @@ function renderForwarders() {
     containerId: 'fw-table', storageKey: 'forwarders', rows,
     emptyMessage: fwShow === 'inactive' ? 'No inactive forwarders.' : 'No forwarders yet. Add one, or set a supplier\'s Type to Logistics.',
     columns: [
-      { key: 'name', label: 'Forwarder', value: f => f.name,
-        render: f => `<a class="panel-link" href="/suppliers/view/${f.id}">${esc(f.name)}</a>${f.items ? `<div class="sub sup-supplies">${esc(f.items)}</div>` : ''}${f.country ? `<div class="sub">${esc(f.country)}</div>` : ''}` },
+      { key: 'name', label: 'Forwarder', value: f => f.short_name || f.name,
+        render: f => `${supplierNameHtml(f, '/suppliers/view/' + f.id)}${f.items ? `<div class="sub sup-supplies">${esc(f.items)}</div>` : ''}${f.country ? `<div class="sub">${esc(f.country)}</div>` : ''}` },
       { key: 'contact', label: 'Contact', value: f => f.contact_person,
         render: f => f.contact_person || f.email || f.phone ? `${esc(f.contact_person || '')}${f.email ? `<div class="sub"><a href="mailto:${esc(f.email)}">${esc(f.email)}</a></div>` : ''}${f.phone ? `<div class="sub">${esc(f.phone)}</div>` : ''}` : '<span class="muted">—</span>' },
       { key: 'ships', label: 'Shipments', numeric: true, value: f => f.shipments,

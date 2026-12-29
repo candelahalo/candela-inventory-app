@@ -37,9 +37,9 @@ function render() {
   const logi = S.kind === 'logistics';
   if (logi && !['shipments', 'documents'].includes(tab)) tab = 'shipments';
   if (!logi && tab === 'shipments') tab = 'orders';
-  document.getElementById('sd-name').textContent = S.name;
+  document.getElementById('sd-name').textContent = S.short_name || S.name;
   document.getElementById('sd-sub').innerHTML = (S.active === false ? '<span class="badge imp-chk">Inactive</span> ' : '')
-    + esc([logi ? 'Forwarder / courier' : S.brands, S.items, S.country, S.region && REGION_LABELS[S.region] !== S.country && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier');
+    + esc([S.short_name ? S.name : '', logi ? 'Forwarder / courier' : S.brands, S.items, S.country, S.region && REGION_LABELS[S.region] !== S.country && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier');
   const back = document.getElementById('sd-back');
   back.href = logi ? '/shipments?tab=forwarders' : '/suppliers';
   back.textContent = logi ? '← Forwarders' : '← All suppliers';

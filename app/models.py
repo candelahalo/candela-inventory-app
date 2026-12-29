@@ -745,6 +745,7 @@ class Supplier(Base):
     country = Column(String(80))
     region = Column(String(20))     # europe / local (UAE) / china / other — set from the country, editable
     trn = Column(String(30))        # VAT / tax registration number
+    short_name = Column(String(60))  # what we call them, e.g. COLORS for YANGZHOU HUACAI OPTO CO.,LTD
     items = Column(Text)            # what they supply, e.g. drivers, profiles, downlights
     active = Column(Boolean, default=True, nullable=False, server_default=sa_true())  # inactive: not used often, kept aside
     kind = Column(String(20))       # goods (empty) / logistics: forwarders, couriers, cargo - listed on Shipments

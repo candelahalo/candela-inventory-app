@@ -101,21 +101,30 @@ def _get(db, sid):
     return s
 
 
-def _orders(db, name):
+def _names(s):
+    """The names a supplier goes by on products, orders and shipments: full name, and short name if set."""
+    return [n for n in (s.name, s.short_name) if (n or "").strip()]
+
+
+def _low(names):
+    return [n.strip().lower() for n in ([names] if isinstance(names, str) else names) if (n or "").strip()] or [""]
+
+
+def _orders(db, names):
     return (db.query(models.PurchaseOrder)
-            .filter(func.lower(func.trim(models.PurchaseOrder.supplier)) == name.strip().lower())
+            .filter(func.lower(func.trim(models.PurchaseOrder.supplier)).in_(_low(names)))
             .order_by(models.PurchaseOrder.id.desc()).all())
 
 
-def _products(db, name):
+def _products(db, names):
     return (db.query(models.Product)
-            .filter(func.lower(func.trim(models.Product.supplier)) == name.strip().lower())
+            .filter(func.lower(func.trim(models.Product.supplier)).in_(_low(names)))
             .order_by(models.Product.name).all())
 
 
-def _shipments(db, name):
+def _shipments(db, names):
     return (db.query(models.Shipment)
-            .filter(func.lower(func.trim(models.Shipment.forwarder)) == name.strip().lower())
+            .filter(func.lower(func.trim(models.Shipment.forwarder)).in_(_low(names)))
             .order_by(models.Shipment.id.desc()).all())
 
 
@@ -160,7 +169,7 @@ def _summary(db, s, orders, rates, admin):
 
 def _out(s, admin, extra=None):
     d = {"id": s.id, "name": s.name, **{f: getattr(s, f) or "" for f in FIELDS if admin or f not in BANK},
-         "region": s.region or "", "kind": _kind(s), "active": s.active is not False,
+         "region": s.region or "", "kind": _kind(s), "short_name": s.short_name or "", "active": s.active is not False,
          "updated_at": s.updated_at.isoformat() if s.updated_at else None}
     return {**d, **(extra or {})}
 
@@ -171,7 +180,7 @@ def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), us
     admin, rates = _is_admin(user), fx.rates(db)
     q = db.query(models.Supplier).order_by(models.Supplier.name)
     if kind == "logistics":
-        return [_out(s, admin, _logistics_summary(_shipments(db, s.name), admin))
+        return [_out(s, admin, _logistics_summary(_shipments(db, _names(s)), admin))
                 for s in q.filter(models.Supplier.kind == "logistics").all()]
     sups = q.filter((models.Supplier.kind.is_(None)) | (models.Supplier.kind != "logistics")).all()
     # products per supplier name, with their brands and categories, in one query
@@ -191,12 +200,17 @@ def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), us
             m["cats"].setdefault(cat.strip().lower(), cat.strip())
     out = []
     for s in sups:
-        key = s.name.strip().lower()
-        m = made.get(key, {"brands": {}, "cats": {}, "fams": set()})
-        orders = _orders(db, s.name)
-        out.append(_out(s, admin, {"products": counts.get(key, 0), "product_brands": sorted(m["brands"].values()),
-                                   "halo_families": sorted(m["fams"]),
-                                   "product_categories": sorted(m["cats"].values()), **_summary(db, s, orders, rates, admin)}))
+        keys = _low(_names(s))
+        brands, cats, fams = {}, {}, set()
+        for k in keys:
+            m = made.get(k, {"brands": {}, "cats": {}, "fams": set()})
+            brands.update(m["brands"])
+            cats.update(m["cats"])
+            fams |= m["fams"]
+        orders = _orders(db, _names(s))
+        out.append(_out(s, admin, {"products": sum(counts.get(k, 0) for k in set(keys)), "product_brands": sorted(brands.values()),
+                                   "halo_families": sorted(fams),
+                                   "product_categories": sorted(cats.values()), **_summary(db, s, orders, rates, admin)}))
     return out
 
 
@@ -398,7 +412,7 @@ def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = De
     docs = [{"id": d.id, "title": d.title or d.filename, "filename": d.filename, "uploaded_by": d.uploaded_by,
              "uploaded_at": d.uploaded_at.isoformat() if d.uploaded_at else None} for d in s.documents]
     if _kind(s) == "logistics":
-        ships = _shipments(db, s.name)
+        ships = _shipments(db, _names(s))
         return _out(s, admin, {
             **_logistics_summary(ships, admin), "documents": docs,
             "shipment_list": [{"id": sh.id, "shipment_number": sh.shipment_number, "tracking_no": sh.tracking_no,
@@ -410,8 +424,8 @@ def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = De
                                **({"freight": sh.freight_cost, "customs": sh.customs_cost, "clearance": sh.clearance_cost} if admin else {})}
                               for sh in ships],
         })
-    orders = _orders(db, s.name)
-    prods = _products(db, s.name)
+    orders = _orders(db, _names(s))
+    prods = _products(db, _names(s))
     uniq = lambda vals: sorted({(v or "").strip().lower(): (v or "").strip() for v in vals if (v or "").strip()}.values())  # noqa: E731
     return _out(s, admin, {
         "product_brands": uniq(p.brand for p in prods), "product_categories": uniq(p.category for p in prods),
@@ -439,6 +453,7 @@ class SupplierIn(BaseModel):
     country: str = ""
     region: str = ""
     trn: str = ""
+    short_name: str = ""
     items: str = ""
     active: Optional[bool] = None
     kind: str = ""
@@ -473,6 +488,12 @@ def _apply(db, s, p: SupplierIn, admin):
             continue  # only admins see or change bank details
         v = getattr(p, f).strip()
         setattr(s, f, (v.upper() if f in ("currency", "iban", "swift", "trn") else v)[:lim.get(f, 255)] or None)
+    short = " ".join(p.short_name.split()).upper()[:60]
+    if short:
+        clash = db.query(models.Supplier).filter(func.lower(models.Supplier.short_name) == short.lower()).first()
+        if clash and clash.id != s.id:
+            raise HTTPException(status_code=400, detail=f"Short name {short} is already used by {clash.name}")
+    s.short_name = short or None
     if p.active is not None:
         s.active = p.active
     if p.kind in ("goods", "logistics"):
