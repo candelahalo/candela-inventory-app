@@ -9,7 +9,7 @@
         <div class="field"><label>Name</label><input name="name" required placeholder="e.g. Quattrobi"></div>
         <div class="field"><label>Type</label><select name="kind">
           <option value="goods">Product supplier</option><option value="logistics">Logistics (forwarder, courier, cargo)</option></select></div>
-        <div class="field" id="sf-brands"><label>Brands</label><input name="brands" placeholder="e.g. Quattrobi, Prolicht"></div>
+        <div class="field" id="sf-brands"><label>Brands</label><input name="brands" placeholder="Their own brand, e.g. Cevon, Tridonic (not HALO)" title="The supplier's own brands. HALO and RUHA are ours: leave them out"></div>
         <div class="field"><label id="sf-items-l">Items supplied</label><input name="items" placeholder="e.g. Drivers, profiles, downlights"></div>
         <div class="field"><label>Status</label><select name="active"><option value="1">Active</option><option value="0">Inactive (not used often)</option></select></div>
         <div class="field"><label>Country</label><input name="country" placeholder="e.g. Italy" list="sf-countries" autocomplete="off"></div>
@@ -58,6 +58,20 @@
   <option>Portugal</option><option>Poland</option><option>Turkey</option><option>India</option><option>USA</option>
 </datalist>
 <script>
+const OWN_BRANDS = ['HALO', 'RUHA'];  // ours: made by suppliers, sold under our name
+function fromProducts(s, typed, cls) {
+  const known = (typed || '').toLowerCase();
+  const pb = s.product_brands || [];
+  const own = pb.filter(b => OWN_BRANDS.includes(b.toUpperCase()));
+  const theirs = pb.filter(b => !OWN_BRANDS.includes(b.toUpperCase()) && !known.includes(b.toLowerCase()));
+  const cats = (s.product_categories || []).filter(c => !known.includes(c.toLowerCase()));
+  const list = [...theirs, ...cats];
+  if (!list.length && !own.length) return '';
+  const sold = own.length ? `sold as ${own.join(' / ')}` : '';
+  const txt = list.length ? 'Products: ' + list.slice(0, 6).join(' · ') + (list.length > 6 ? ' …' : '') + (sold ? ` (${sold})` : '')
+    : sold.charAt(0).toUpperCase() + sold.slice(1);
+  return `<div class="${cls}" title="From the products linked to this supplier">${escHtml(txt)}</div>`;
+}
 const REGION_LABELS = { europe: 'Europe', local: 'Local (UAE)', china: 'China', other: 'Other' };
 let onSupplierSaved = null, sfOldName = '', sfRegionMap = null, sfRegionTouched = false;
 function regionForCountry(c) {
