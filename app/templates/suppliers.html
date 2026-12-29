@@ -45,7 +45,7 @@ const regionOf = s => s.region || 'other';
 let supQ = '';
 // Region tabs hold active suppliers; inactive ones sit in their own tab
 const inRegion = (s, r) => r === 'inactive' ? !s.active : s.active && (r === 'all' || regionOf(s) === r);
-const supText = s => [s.name, s.brands, s.items, ...(s.product_brands || []), ...(s.product_categories || []), s.country, s.contact_person].join(' ').toLowerCase();
+const supText = s => [s.name, s.brands, s.items, ...(s.product_brands || []), ...(s.product_categories || []), ...(s.halo_families || []), s.country, s.contact_person].join(' ').toLowerCase();
 const matchQ = s => !supQ || supQ.split(/\s+/).every(w => supText(s).includes(w));
 // typed brands/items, then what its products show that wasn't typed.
 // HALO and RUHA are our own brands: products made by e.g. Cevon carry HALO, so they're shown as "sold as HALO", not as the supplier's brand

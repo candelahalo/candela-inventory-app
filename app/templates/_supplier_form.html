@@ -67,7 +67,8 @@ function fromProducts(s, typed, cls) {
   const cats = (s.product_categories || []).filter(c => !known.includes(c.toLowerCase()));
   const list = [...theirs, ...cats];
   if (!list.length && !own.length) return '';
-  const sold = own.length ? `sold as ${own.join(' / ')}` : '';
+  const fams = s.halo_families || [];
+  const sold = own.length ? `sold as ${own.join(' / ')}${fams.length ? ': ' + fams.slice(0, 8).join(', ') + (fams.length > 8 ? ' …' : '') : ''}` : '';
   const txt = list.length ? 'Products: ' + list.slice(0, 6).join(' · ') + (list.length > 6 ? ' …' : '') + (sold ? ` (${sold})` : '')
     : sold.charAt(0).toUpperCase() + sold.slice(1);
   return `<div class="${cls}" title="From the products linked to this supplier">${escHtml(txt)}</div>`;

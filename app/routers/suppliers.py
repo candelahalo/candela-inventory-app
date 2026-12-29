@@ -50,6 +50,21 @@ LOGISTICS_WORDS = re.compile(r"cargo|shipping|logistic|courier|freight|forwarder
                              r"|aramex|fedex|\bups\b|porter|movers", re.I)
 
 
+OWN_BRAND = "halo"  # our brand: products made by suppliers (Cevon…) and sold as HALO
+
+
+def halo_family(series, name):
+    """The HALO product family: the series when set (CHERUB), else the name's first word (VOID, KRILL, TERRA)."""
+    if (series or "").strip():
+        return series.strip().upper()
+    words = re.sub(r"[^A-Za-z0-9 ]+", " ", name or "").upper().split()
+    if not words:
+        return None
+    if words[0] == "I" and len(words) > 1 and words[1] == "LINE":
+        return "I LINE"
+    return words[0]
+
+
 def kind_for(name):
     return "logistics" if LOGISTICS_WORDS.search(name or "") else "goods"
 
@@ -161,10 +176,15 @@ def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), us
     sups = q.filter((models.Supplier.kind.is_(None)) | (models.Supplier.kind != "logistics")).all()
     # products per supplier name, with their brands and categories, in one query
     counts, made = {}, {}
-    for sup, brand, cat in db.query(func.lower(func.trim(models.Product.supplier)), models.Product.brand,
-                                    models.Product.category).filter(models.Product.supplier.isnot(None)).all():
+    for sup, brand, cat, series, pname in db.query(
+            func.lower(func.trim(models.Product.supplier)), models.Product.brand, models.Product.category,
+            models.Product.series, models.Product.name).filter(models.Product.supplier.isnot(None)).all():
         counts[sup] = counts.get(sup, 0) + 1
-        m = made.setdefault(sup, {"brands": {}, "cats": {}})
+        m = made.setdefault(sup, {"brands": {}, "cats": {}, "fams": set()})
+        if (brand or "").strip().lower() == OWN_BRAND:
+            fam = halo_family(series, pname)
+            if fam:
+                m["fams"].add(fam)
         if (brand or "").strip():
             m["brands"].setdefault(brand.strip().lower(), brand.strip())
         if (cat or "").strip():
@@ -172,9 +192,10 @@ def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), us
     out = []
     for s in sups:
         key = s.name.strip().lower()
-        m = made.get(key, {"brands": {}, "cats": {}})
+        m = made.get(key, {"brands": {}, "cats": {}, "fams": set()})
         orders = _orders(db, s.name)
         out.append(_out(s, admin, {"products": counts.get(key, 0), "product_brands": sorted(m["brands"].values()),
+                                   "halo_families": sorted(m["fams"]),
                                    "product_categories": sorted(m["cats"].values()), **_summary(db, s, orders, rates, admin)}))
     return out
 
@@ -394,6 +415,8 @@ def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = De
     uniq = lambda vals: sorted({(v or "").strip().lower(): (v or "").strip() for v in vals if (v or "").strip()}.values())  # noqa: E731
     return _out(s, admin, {
         "product_brands": uniq(p.brand for p in prods), "product_categories": uniq(p.category for p in prods),
+        "halo_families": sorted({f for f in (halo_family(p.series, p.name) for p in prods
+                                             if (p.brand or "").strip().lower() == OWN_BRAND) if f}),
         **_summary(db, s, orders, rates, admin),
         "products": len(prods),
         "order_list": [{"id": o.id, "po_number": o.po_number, "status": o.status,
