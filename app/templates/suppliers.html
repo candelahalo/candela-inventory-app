@@ -14,6 +14,7 @@
 
 <div class="tabs cat-tabs" id="region-tabs" role="tablist"></div>
 <div class="kpis" id="sup-kpis"></div>
+<div class="sup-tools"><input type="search" id="sup-q" placeholder="Search supplier, brand or item (e.g. drivers, Tridonic, profiles)…" autocomplete="off"></div>
 <div class="bulk-bar" id="bulk-bar" hidden></div>
 <div class="panel"><div id="sup-table"></div></div>
 
@@ -41,17 +42,30 @@ let sups = [], isAdmin = false;
 let region = (() => { try { return localStorage.getItem('supRegion') || 'all'; } catch (e) { return 'all'; } })();
 const esc = s => escHtml(s == null ? '' : s);
 const regionOf = s => s.region || 'other';
-const inRegion = (s, r) => r === 'all' || regionOf(s) === r;
+let supQ = '';
+// Region tabs hold active suppliers; inactive ones sit in their own tab
+const inRegion = (s, r) => r === 'inactive' ? !s.active : s.active && (r === 'all' || regionOf(s) === r);
+const supText = s => [s.name, s.brands, s.items, ...(s.product_brands || []), ...(s.product_categories || []), s.country, s.contact_person].join(' ').toLowerCase();
+const matchQ = s => !supQ || supQ.split(/\s+/).every(w => supText(s).includes(w));
+// typed brands/items, then what its products show that wasn't typed
+function suppliesHtml(s) {
+  const typed = [s.brands, s.items].filter(Boolean).join(' · ');
+  const known = (typed || '').toLowerCase();
+  const auto = [...(s.product_brands || []), ...(s.product_categories || [])].filter(x => !known.includes(x.toLowerCase()));
+  return (typed ? `<div class="sub sup-supplies">${esc(typed)}</div>` : '')
+    + (auto.length ? `<div class="sub muted" title="From the products linked to this supplier">Products: ${esc(auto.slice(0, 6).join(' · '))}${auto.length > 6 ? ' …' : ''}</div>` : '');
+}
 function setRegion(r) { region = r; try { localStorage.setItem('supRegion', r); } catch (e) {} render(); }
 
 function render() {
-  document.getElementById('region-tabs').innerHTML = ['europe', 'local', 'china', 'other', 'all'].map(r => {
-    const on = r === region, n = sups.filter(s => inRegion(s, r)).length;
-    return `<button type="button" class="tab${on ? ' active' : ''}" role="tab" aria-selected="${on}"
-      onclick="setRegion('${r}')">${r === 'all' ? 'All' : REGION_LABELS[r]} <span class="tab-count">${n}</span></button>`;
+  document.getElementById('region-tabs').innerHTML = ['europe', 'local', 'china', 'other', 'all', 'inactive'].map(r => {
+    const on = r === region, n = sups.filter(s => inRegion(s, r) && matchQ(s)).length;
+    const label = r === 'all' ? 'All active' : r === 'inactive' ? 'Inactive' : REGION_LABELS[r];
+    return `<button type="button" class="tab${on ? ' active' : ''}${r === 'inactive' ? ' tab-inactive' : ''}" role="tab" aria-selected="${on}"
+      onclick="setRegion('${r}')">${label} <span class="tab-count">${n}</span></button>`;
   }).join('');
   const all = sups;
-  sups = all.filter(s => inRegion(s, region));
+  sups = all.filter(s => inRegion(s, region) && matchQ(s));
   try { renderBody(); } finally { sups = all; }
 }
 
@@ -62,12 +76,13 @@ function renderBody() {
     + (isAdmin ? kpi(fmtNum(sups.reduce((a, s) => a + (s.spend_year || 0), 0), 0), `AED spent in ${new Date().getFullYear()}`) : '');
   DataTable.render({
     containerId: 'sup-table', storageKey: 'suppliers', rows: sups,
-    emptyMessage: region === 'all' ? 'No suppliers yet. Add the first one.' : `No ${REGION_LABELS[region]} suppliers yet. Set a supplier's country in Edit.`,
+    emptyMessage: supQ ? 'No supplier matches the search.' : region === 'inactive' ? 'No inactive suppliers. Tick suppliers you rarely use and press Mark inactive.'
+      : region === 'all' ? 'No suppliers yet. Add the first one.' : `No ${REGION_LABELS[region]} suppliers yet. Set a supplier's country in Edit.`,
     columns: [
       { key: 'name', label: 'Supplier', value: s => s.name,
-        render: s => `<a class="panel-link" href="/suppliers/view/${s.id}">${esc(s.name)}</a>${s.brands ? `<div class="sub">${esc(s.brands)}</div>` : ''}` },
+        render: s => `<a class="panel-link" href="/suppliers/view/${s.id}">${esc(s.name)}</a>${suppliesHtml(s)}` },
       { key: 'country', label: 'Country', value: s => s.country,
-        render: s => `${esc(s.country || '—')}${region === 'all' || !s.region ? `<div class="sub">${s.region ? REGION_LABELS[s.region] : 'Region not set'}</div>` : ''}` },
+        render: s => `${esc(s.country || '—')}${region === 'all' || region === 'inactive' || !s.region ? `<div class="sub">${s.region ? REGION_LABELS[s.region] : 'Region not set'}</div>` : ''}` },
       { key: 'contact', label: 'Contact', value: s => s.contact_person,
         render: s => s.contact_person || s.email ? `${esc(s.contact_person || '')}${s.email ? `<div class="sub"><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></div>` : ''}` : '<span class="muted">—</span>' },
       { key: 'terms', label: 'Terms', value: s => s.payment_terms,
@@ -80,7 +95,8 @@ function renderBody() {
       { key: 'last', label: 'Last order', value: s => s.last_order || '', render: s => s.last_order ? fmtDate(s.last_order) : '—' },
     ],
     select: { id: s => s.id, onChange: ids => bulkBar('bulk-bar', ids, 'supplier', deleteSuppliers,
-      () => { DataTable.clearSelection('suppliers'); render(); }) },
+      () => { DataTable.clearSelection('suppliers'); render(); },
+      [region === 'inactive' ? { label: 'Mark active', onClick: ids => setActive(ids, true) } : { label: 'Mark inactive', onClick: ids => setActive(ids, false) }]) },
     actions: s => `<a class="btn btn-ghost btn-sm" href="/suppliers/view/${s.id}">Open</a>
       <button class="btn btn-ghost btn-sm" onclick="editSupplier(${s.id})">Edit</button>`,
   });
@@ -90,6 +106,15 @@ async function load() {
   try { sups = await api('/suppliers/'); render(); }
   catch (err) { document.getElementById('sup-table').innerHTML = `<p>${esc(err.message)}</p>`; }
 }
+async function setActive(ids, active) {
+  try {
+    const r = await api('/suppliers/set-active', { method: 'POST', body: JSON.stringify({ ids, active }) });
+    DataTable.clearSelection('suppliers'); bulkBar('bulk-bar', [], 'supplier');
+    toast(`${r.changed} supplier${r.changed === 1 ? '' : 's'} marked ${active ? 'active' : 'inactive'}`); load();
+  } catch (err) { toast(err.message, true); }
+}
+document.getElementById('sup-q').addEventListener('input', e => { supQ = e.target.value.trim().toLowerCase(); render(); });
+
 async function deleteSuppliers(ids) {
   const names = sups.filter(s => ids.includes(s.id)).map(s => s.name);
   if (!confirm(`Delete ${ids.length} supplier${ids.length === 1 ? '' : 's'}?\n\n${names.slice(0, 12).join('\n')}${names.length > 12 ? `\n… and ${names.length - 12} more` : ''}\n\nTheir products and orders keep the supplier name; their documents are removed.`)) return;

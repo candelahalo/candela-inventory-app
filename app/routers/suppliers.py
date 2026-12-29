@@ -31,7 +31,7 @@ DOC_TYPES = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jp
              ".xls": "application/vnd.ms-excel",
              ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 MAX = 20 * 1024 * 1024
-FIELDS = ("contact_person", "email", "phone", "country", "website", "address", "brands", "trn",
+FIELDS = ("contact_person", "email", "phone", "country", "website", "address", "brands", "items", "trn",
           "currency", "payment_terms", "lead_time", "incoterm", "bank_name", "account_name", "iban", "swift", "notes")
 BANK = ("bank_name", "account_name", "iban", "swift")
 REGIONS = ("europe", "local", "china", "other")
@@ -145,7 +145,7 @@ def _summary(db, s, orders, rates, admin):
 
 def _out(s, admin, extra=None):
     d = {"id": s.id, "name": s.name, **{f: getattr(s, f) or "" for f in FIELDS if admin or f not in BANK},
-         "region": s.region or "", "kind": _kind(s),
+         "region": s.region or "", "kind": _kind(s), "active": s.active is not False,
          "updated_at": s.updated_at.isoformat() if s.updated_at else None}
     return {**d, **(extra or {})}
 
@@ -159,13 +159,23 @@ def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), us
         return [_out(s, admin, _logistics_summary(_shipments(db, s.name), admin))
                 for s in q.filter(models.Supplier.kind == "logistics").all()]
     sups = q.filter((models.Supplier.kind.is_(None)) | (models.Supplier.kind != "logistics")).all()
-    # products per supplier name, in one query
-    counts = dict(db.query(func.lower(func.trim(models.Product.supplier)), func.count(models.Product.id))
-                  .group_by(func.lower(func.trim(models.Product.supplier))).all())
+    # products per supplier name, with their brands and categories, in one query
+    counts, made = {}, {}
+    for sup, brand, cat in db.query(func.lower(func.trim(models.Product.supplier)), models.Product.brand,
+                                    models.Product.category).filter(models.Product.supplier.isnot(None)).all():
+        counts[sup] = counts.get(sup, 0) + 1
+        m = made.setdefault(sup, {"brands": {}, "cats": {}})
+        if (brand or "").strip():
+            m["brands"].setdefault(brand.strip().lower(), brand.strip())
+        if (cat or "").strip():
+            m["cats"].setdefault(cat.strip().lower(), cat.strip())
     out = []
     for s in sups:
+        key = s.name.strip().lower()
+        m = made.get(key, {"brands": {}, "cats": {}})
         orders = _orders(db, s.name)
-        out.append(_out(s, admin, {"products": counts.get(s.name.strip().lower(), 0), **_summary(db, s, orders, rates, admin)}))
+        out.append(_out(s, admin, {"products": counts.get(key, 0), "product_brands": sorted(m["brands"].values()),
+                                   "product_categories": sorted(m["cats"].values()), **_summary(db, s, orders, rates, admin)}))
     return out
 
 
@@ -173,6 +183,25 @@ def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), us
 def regions(user: models.User = Depends(auth.get_current_user)):
     """Countries per region, so the form can set the region as the country is typed."""
     return {"europe": sorted(EUROPE), "local": sorted(LOCAL), "china": sorted(CHINA)}
+
+# ---- mark several active / inactive ----
+
+class ActiveIn(BaseModel):
+    ids: list[int]
+    active: bool
+
+
+@router.post("/set-active")
+def set_active(payload: ActiveIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    n = 0
+    for s in db.query(models.Supplier).filter(models.Supplier.id.in_(payload.ids or [0])).all():
+        if (s.active is not False) != payload.active:
+            s.active = payload.active
+            log_activity(db, user.username, "supplier", s.id, s.name, "marked active" if payload.active else "marked inactive")
+            n += 1
+    db.commit()
+    return {"changed": n}
+
 
 # ---- delete several at once ----
 
@@ -362,7 +391,9 @@ def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = De
         })
     orders = _orders(db, s.name)
     prods = _products(db, s.name)
+    uniq = lambda vals: sorted({(v or "").strip().lower(): (v or "").strip() for v in vals if (v or "").strip()}.values())  # noqa: E731
     return _out(s, admin, {
+        "product_brands": uniq(p.brand for p in prods), "product_categories": uniq(p.category for p in prods),
         **_summary(db, s, orders, rates, admin),
         "products": len(prods),
         "order_list": [{"id": o.id, "po_number": o.po_number, "status": o.status,
@@ -385,6 +416,8 @@ class SupplierIn(BaseModel):
     country: str = ""
     region: str = ""
     trn: str = ""
+    items: str = ""
+    active: Optional[bool] = None
     kind: str = ""
     website: str = ""
     address: str = ""
@@ -411,12 +444,14 @@ def _apply(db, s, p: SupplierIn, admin):
     cur = p.currency.strip().upper()
     if cur and len(cur) != 3:
         raise HTTPException(status_code=400, detail="Currency: a 3-letter code, e.g. EUR")
-    lim = {"address": 1000, "brands": 1000, "notes": 4000, "currency": 3, "iban": 60, "swift": 20, "trn": 30}
+    lim = {"address": 1000, "brands": 1000, "items": 1000, "notes": 4000, "currency": 3, "iban": 60, "swift": 20, "trn": 30}
     for f in FIELDS:
         if f in BANK and not admin:
             continue  # only admins see or change bank details
         v = getattr(p, f).strip()
         setattr(s, f, (v.upper() if f in ("currency", "iban", "swift", "trn") else v)[:lim.get(f, 255)] or None)
+    if p.active is not None:
+        s.active = p.active
     if p.kind in ("goods", "logistics"):
         s.kind = p.kind
     elif not s.kind:

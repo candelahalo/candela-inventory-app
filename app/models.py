@@ -3,7 +3,7 @@ import enum
 from datetime import datetime
 
 from sqlalchemy import (
-    JSON, Column, Integer, String, Float, Date, DateTime, ForeignKey, Text, Enum, Boolean
+    JSON, Column, Integer, String, Float, Date, DateTime, ForeignKey, Text, Enum, Boolean, true as sa_true
 )
 from sqlalchemy.orm import relationship
 
@@ -744,6 +744,8 @@ class Supplier(Base):
     country = Column(String(80))
     region = Column(String(20))     # europe / local (UAE) / china / other — set from the country, editable
     trn = Column(String(30))        # VAT / tax registration number
+    items = Column(Text)            # what they supply, e.g. drivers, profiles, downlights
+    active = Column(Boolean, default=True, nullable=False, server_default=sa_true())  # inactive: not used often, kept aside
     kind = Column(String(20))       # goods (empty) / logistics: forwarders, couriers, cargo - listed on Shipments
     zoho_id = Column(String(40))    # Zoho contact id, so a second Zoho import matches the same supplier
     website = Column(String(255))

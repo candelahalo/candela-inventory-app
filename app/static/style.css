@@ -1634,3 +1634,8 @@ table.types-table .tt-remind { width: 64px; }
 .zi-off td { color: var(--muted); }
 .zi-card .modal-foot { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
 .zi-logi { color: var(--amber-deep); }
+.sup-tools { margin: 4px 0 10px; }
+.sup-tools input[type=search] { width: 100%; max-width: 460px; }
+.sup-supplies { color: var(--ink); }
+.tab.tab-inactive { margin-left: auto; }
+#fw-chips { margin: 0 0 10px; }

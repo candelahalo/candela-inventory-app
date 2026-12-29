@@ -19,6 +19,7 @@
 </div>
 <div id="tab-forwarders" style="display:none;">
   <div class="kpis" id="fw-kpis"></div>
+  <div class="chips" id="fw-chips"></div>
   <div class="bulk-bar" id="fw-bulk" hidden></div>
   <div class="panel"><div id="fw-table"></div></div>
 </div>
@@ -96,19 +97,25 @@ function renderTabs() {
 }
 
 // Forwarders: cargo, shipping and courier companies (suppliers of type Logistics)
+let fwShow = 'active';
+function setFwShow(k) { fwShow = k; renderForwarders(); }
 function renderForwarders() {
   const year = new Date().getFullYear();
+  const all = forwarders, act = all.filter(f => f.active), inact = all.filter(f => !f.active);
+  document.getElementById('fw-chips').innerHTML = [['active', 'Active', act.length], ['inactive', 'Inactive', inact.length]]
+    .map(([k, l, n]) => `<button type="button" class="chip${k === fwShow ? ' active' : ''}" onclick="setFwShow('${k}')">${l} <span class="n">${n}</span></button>`).join('');
+  document.getElementById('fw-names').innerHTML = act.map(f => `<option value="${esc(f.name)}">`).join('');
+  const rows = fwShow === 'active' ? act : inact;
   const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
-  document.getElementById('fw-kpis').innerHTML = kpi(forwarders.length, 'Forwarders')
-    + kpi(forwarders.reduce((a, f) => a + f.open_shipments, 0), 'Shipments not cleared')
-    + (isAdmin ? kpi(fmtNum(forwarders.reduce((a, f) => a + (f.paid_year || 0), 0), 0), `AED freight & customs ${year}`) : '');
-  document.getElementById('fw-names').innerHTML = forwarders.map(f => `<option value="${esc(f.name)}">`).join('');
+  document.getElementById('fw-kpis').innerHTML = kpi(act.length, 'Active forwarders')
+    + kpi(all.reduce((a, f) => a + f.open_shipments, 0), 'Shipments not cleared')
+    + (isAdmin ? kpi(fmtNum(all.reduce((a, f) => a + (f.paid_year || 0), 0), 0), `AED freight & customs ${year}`) : '');
   DataTable.render({
-    containerId: 'fw-table', storageKey: 'forwarders', rows: forwarders,
-    emptyMessage: 'No forwarders yet. Add one, or set a supplier\'s Type to Logistics.',
+    containerId: 'fw-table', storageKey: 'forwarders', rows,
+    emptyMessage: fwShow === 'inactive' ? 'No inactive forwarders.' : 'No forwarders yet. Add one, or set a supplier\'s Type to Logistics.',
     columns: [
       { key: 'name', label: 'Forwarder', value: f => f.name,
-        render: f => `<a class="panel-link" href="/suppliers/view/${f.id}">${esc(f.name)}</a>${f.country ? `<div class="sub">${esc(f.country)}</div>` : ''}` },
+        render: f => `<a class="panel-link" href="/suppliers/view/${f.id}">${esc(f.name)}</a>${f.items ? `<div class="sub sup-supplies">${esc(f.items)}</div>` : ''}${f.country ? `<div class="sub">${esc(f.country)}</div>` : ''}` },
       { key: 'contact', label: 'Contact', value: f => f.contact_person,
         render: f => f.contact_person || f.email || f.phone ? `${esc(f.contact_person || '')}${f.email ? `<div class="sub"><a href="mailto:${esc(f.email)}">${esc(f.email)}</a></div>` : ''}${f.phone ? `<div class="sub">${esc(f.phone)}</div>` : ''}` : '<span class="muted">—</span>' },
       { key: 'ships', label: 'Shipments', numeric: true, value: f => f.shipments,
@@ -118,10 +125,18 @@ function renderForwarders() {
       { key: 'last', label: 'Last shipment', value: f => f.last_shipment || '', render: f => f.last_shipment ? fmtDate(f.last_shipment) : '—' },
     ],
     select: { id: f => f.id, onChange: ids => bulkBar('fw-bulk', ids, 'forwarder', deleteForwarders,
-      () => { DataTable.clearSelection('forwarders'); renderForwarders(); }) },
+      () => { DataTable.clearSelection('forwarders'); renderForwarders(); },
+      [{ label: fwShow === 'inactive' ? 'Mark active' : 'Mark inactive', onClick: ids => setFwActive(ids, fwShow === 'inactive') }]) },
     actions: f => `<a class="btn btn-ghost btn-sm" href="/suppliers/view/${f.id}">Open</a>
       <button class="btn btn-ghost btn-sm" onclick="openSupplierForm(forwarders.find(x => x.id === ${f.id}))">Edit</button>`,
   });
+}
+async function setFwActive(ids, active) {
+  try {
+    const r = await api('/suppliers/set-active', { method: 'POST', body: JSON.stringify({ ids, active }) });
+    DataTable.clearSelection('forwarders'); bulkBar('fw-bulk', [], 'forwarder');
+    toast(`${r.changed} marked ${active ? 'active' : 'inactive'}`); await loadForwarders();
+  } catch (err) { toast(err.message, true); }
 }
 async function deleteForwarders(ids) {
   if (!confirm(`Delete ${ids.length} forwarder${ids.length === 1 ? '' : 's'}? Shipments keep the forwarder's name.`)) return;

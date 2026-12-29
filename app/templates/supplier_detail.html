@@ -38,7 +38,8 @@ function render() {
   if (logi && !['shipments', 'documents'].includes(tab)) tab = 'shipments';
   if (!logi && tab === 'shipments') tab = 'orders';
   document.getElementById('sd-name').textContent = S.name;
-  document.getElementById('sd-sub').textContent = [logi ? 'Forwarder / courier' : S.brands, S.country, S.region && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier';
+  document.getElementById('sd-sub').innerHTML = (S.active === false ? '<span class="badge imp-chk">Inactive</span> ' : '')
+    + esc([logi ? 'Forwarder / courier' : S.brands, S.items, S.country, S.region && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier');
   const back = document.getElementById('sd-back');
   back.href = logi ? '/shipments?tab=forwarders' : '/suppliers';
   back.textContent = logi ? '← Forwarders' : '← All suppliers';
@@ -59,7 +60,10 @@ function render() {
   document.getElementById('sd-info').innerHTML =
     infoBox('Contact', [['Person', esc(S.contact_person)], ['Email', S.email ? `<a href="mailto:${esc(S.email)}">${esc(S.email)}</a>` : ''],
       ['Phone', esc(S.phone)], ['Website', web], ['TRN', S.trn ? `<span class="mono">${esc(S.trn)}</span>` : ''], ['Address', esc(S.address).replace(/\n/g, '<br>')]])
-    + infoBox('Trading terms', [['Currency', esc(S.currency)], ['Incoterm', esc(S.incoterm)], ['Payment', esc(S.payment_terms)],
+    + infoBox(logi ? 'Services & terms' : 'Supplies & terms', [
+      ...(logi ? [['Services', esc(S.items)]] : [['Brands', esc(S.brands)], ['Items', esc(S.items)],
+        ['From products', esc([...(S.product_brands || []), ...(S.product_categories || [])].join(' · '))]]),
+      ['Currency', esc(S.currency)], ['Incoterm', esc(S.incoterm)], ['Payment', esc(S.payment_terms)],
       ['Lead time', esc(S.lead_time)], ['Notes', esc(S.notes).replace(/\n/g, '<br>')]])
     + (isAdmin ? infoBox('Bank details', [['Bank', esc(S.bank_name)], ['Account', esc(S.account_name)],
       ['IBAN', S.iban ? `<span class="mono">${esc(S.iban)}</span>` : ''], ['SWIFT', S.swift ? `<span class="mono">${esc(S.swift)}</span>` : '']]) : '');
