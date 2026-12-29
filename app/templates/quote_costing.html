@@ -100,6 +100,18 @@ function render() {
 
 function rowEl(i) { return body.querySelector(`tr[data-i="${i}"]`); }
 
+// A line with no supplier price has its landed cost typed in: take it as including the line's
+// shipping %, so a new shipping % moves the landed cost (and the margin) with it
+function setShip(r, v) {
+  if (r._ship == null) r._ship = num(r.ship_pct);
+  const old = r._ship;  // last number typed: clearing the box on the way to a new one changes nothing
+  if (v != null && isFinite(v)) {
+    if (!calc(r).fromSupplier && num(r.unit_cost) > 0 && v !== old) r.unit_cost = num(r.unit_cost) * (1 + v / 100) / (1 + old / 100);
+    r._ship = v;
+  }
+  r.ship_pct = v;
+}
+
 function refreshRow(i) {
   const r = D.lines[i], c = calc(r), tr = rowEl(i);
   const lc = tr.querySelector('[data-f=unit_cost]');
@@ -157,6 +169,11 @@ body.addEventListener('input', e => {
     if (r.supplier_currency === 'AED') { r.fx_rate = 1; rate.value = 1; rate.disabled = true; }
     else { rate.disabled = false; r.fx_rate = D.rates[r.supplier_currency] ?? r.fx_rate; rate.value = r.fx_rate ?? ''; }
   } else if (f === 'supplier' || f === 'supplier_ref') { r[f] = e.target.value; markDirty(); return; }
+  else if (f === 'ship_pct') {
+    setShip(r, e.target.value === '' ? null : parseFloat(e.target.value));
+    const lc = tr.querySelector('[data-f=unit_cost]');
+    if (!calc(r).fromSupplier) lc.value = r.unit_cost ? +(+r.unit_cost).toFixed(2) : '';
+  }
   else r[f] = e.target.value === '' ? null : parseFloat(e.target.value);
   refreshRow(i); refreshTotals(); markDirty();
 });
@@ -232,12 +249,13 @@ function applyAll() {
   D.lines.forEach((r, i) => {
     if (r.supplier_currency === 'USD' && usd != null) r.fx_rate = usd;
     if (r.supplier_currency === 'EUR' && eur != null) r.fx_rate = eur;
-    if (ship != null) r.ship_pct = ship;
+    if (ship != null) setShip(r, ship);
     if (tm != null) r.target_margin = tm;
     const tr = rowEl(i);
     tr.querySelector('[data-f=fx_rate]').value = r.supplier_currency === 'AED' ? 1 : (r.fx_rate ?? '');
     tr.querySelector('[data-f=ship_pct]').value = r.ship_pct ?? '';
     tr.querySelector('[data-f=target_margin]').value = r.target_margin ?? '';
+    if (!calc(r).fromSupplier) tr.querySelector('[data-f=unit_cost]').value = r.unit_cost ? +(+r.unit_cost).toFixed(2) : '';
     refreshRow(i);
   });
   refreshTotals(); markDirty();
