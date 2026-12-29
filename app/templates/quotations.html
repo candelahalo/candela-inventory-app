@@ -527,6 +527,7 @@ function applyLineOptions(block) {
     if (i >= 0) lines[i] = lines[i].slice(0, lines[i].indexOf(':') + 1) + ' ' + lab;
     else lines.push(`${g.label}: ${lab}`);
   }
+  setTimeout(() => fitDesc(block.querySelector('.li-desc')), 0);
   const code = lineCode(block);
   if (code) {
     lines = lines.filter(l => !/^code\s*:/i.test(l.trim()));
@@ -928,8 +929,17 @@ async function setImportedCategory(id, sel) {
   } catch (err) { toast(err.message, true); }
 }
 
+// Each line's description grows to show all its text
+function fitDesc(el) {
+  if (!el || el.classList.contains('li-desc-one') || !el.offsetParent) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight + 2, 700) + 'px';
+}
+function fitAllDesc() { document.querySelectorAll('#line-items .li-desc').forEach(fitDesc); }
+document.getElementById('line-items').addEventListener('input', e => { if (e.target.classList.contains('li-desc')) fitDesc(e.target); });
 function recalcMargins() {
   if (typeof qeCounts === 'function') qeCounts();
+  setTimeout(fitAllDesc, 0);
   if (document.getElementById('q-matrix').open && typeof renderMatrix === 'function') renderMatrix(false);
   if (!isAdmin) return;
   let revenue = 0, cost = 0;
@@ -973,7 +983,7 @@ function setPane(k) {
   qePane = k;
   document.querySelectorAll('#qe-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.pane === k));
   document.querySelectorAll('#quote-form .qe-pane').forEach(p => { p.hidden = p.dataset.pane !== k; });
-  if (k === 'lines') renderPicker && renderPicker();
+  if (k === 'lines') { renderPicker && renderPicker(); setTimeout(fitAllDesc, 0); }
   window.scrollTo({ top: 0 });
 }
 document.getElementById('qe-tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) setPane(t.dataset.pane); });

@@ -235,7 +235,7 @@ th.num { text-align: right; }
 .line-item-block:last-child { border-bottom: none; }
 .line-item-row {
   display: grid;
-  grid-template-columns: 48px 116px minmax(260px, 3fr) 62px 58px 50px 80px 80px 112px 22px;
+  grid-template-columns: 48px 132px minmax(300px, 3fr) 60px 70px 52px 88px 88px 126px 22px;
   gap: 10px;
   padding: 12px 12px 6px;
   align-items: end;
@@ -377,6 +377,10 @@ th.num { text-align: right; }
 .line-item-block .li-desc {
   font-family: var(--font-body);
   font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  min-height: 88px;
+  overflow-y: hidden;
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
