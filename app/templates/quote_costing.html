@@ -19,6 +19,11 @@ const n2 = v => fmtNum(v, 2);
 const num = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
 const body = document.getElementById('qc-body');
 let D = null, dirty = false, PRODUCTS = null;
+// Currency, rate and factory model hidden unless asked for: fewer columns to work across
+let qcMore = (() => { try { return localStorage.getItem('qcMore') === '1'; } catch (e) { return false; } })();
+function setMore(on) { qcMore = on; try { localStorage.setItem('qcMore', on ? '1' : '0'); } catch (e) {}
+  document.querySelectorAll('.qc-table').forEach(t => t.classList.toggle('qc-less', !on));
+  if (typeof refreshTotals === 'function' && D) refreshTotals(); }
 const prodLabel = p => `${p.name} · ${p.sku}`;
 
 function calc(r) {
@@ -63,8 +68,8 @@ function render() {
       <td><input class="qc-in qc-sup" data-f="supplier" value="${esc(r.supplier)}" placeholder="Supplier">
         <input class="qc-in qc-ref" data-f="supplier_ref" value="${esc(r.supplier_ref || '')}" placeholder="Factory name / model" title="The factory's own name / model, for our reference. Never printed."></td>
       <td><input class="qc-in num" data-f="supplier_price" type="number" step="0.01" min="0" value="${r.supplier_price ?? ''}"></td>
-      <td><select class="qc-in qc-cur" data-f="supplier_currency">${cur(r.supplier_currency)}</select></td>
-      <td><input class="qc-in num qc-rate" data-f="fx_rate" type="number" step="0.001" min="0" value="${r.supplier_currency === 'AED' ? 1 : (r.fx_rate ?? '')}"${r.supplier_currency === 'AED' ? ' disabled' : ''}></td>
+      <td class="qc-x"><select class="qc-in qc-cur" data-f="supplier_currency">${cur(r.supplier_currency)}</select></td>
+      <td class="qc-x"><input class="qc-in num qc-rate" data-f="fx_rate" type="number" step="0.001" min="0" value="${r.supplier_currency === 'AED' ? 1 : (r.fx_rate ?? '')}"${r.supplier_currency === 'AED' ? ' disabled' : ''}></td>
       <td><input class="qc-in num qc-pct" data-f="ship_pct" type="number" step="0.1" min="0" value="${r.ship_pct ?? ''}"></td>
       <td><input class="qc-in num qc-landed" data-f="unit_cost" type="number" step="0.01" min="0" title="Landed cost per piece. Worked out when there is a supplier price; otherwise type it."></td>
       <td><input class="qc-in num qc-pct" data-f="target_margin" type="number" step="1" min="0" max="99" value="${r.target_margin ?? ''}"></td>
@@ -86,9 +91,10 @@ function render() {
       <button class="btn btn-ghost btn-sm" onclick="applyAll()">Apply to all lines</button>
       ${locked ? '' : '<button class="btn btn-ghost btn-sm" onclick="useAllSuggested()">Use suggested prices</button>'}
     </div>
-    <div class="panel"><div class="table-scroll"><table class="qc-table"><thead><tr>
+    <div class="panel"><div class="qc-more-bar"><label class="chk"><input type="checkbox" id="qc-more" onchange="setMore(this.checked)"${qcMore ? ' checked' : ''}>
+      Show currency, rate and factory model</label></div><div class="table-scroll"><table class="qc-table${qcMore ? '' : ' qc-less'}"><thead><tr>
       <th title="Legend in the lighting layout">Legend</th><th>Item</th><th class="num">Qty</th><th>Supplier</th>
-      <th class="num">Supplier<br>price</th><th>Cur</th><th class="num">Rate</th><th class="num">Ship %</th>
+      <th class="num">Supplier<br>price</th><th class="qc-x">Cur</th><th class="num qc-x">Rate</th><th class="num">Ship %</th>
       <th class="num">Landed<br>cost</th><th class="num" title="Target margin: suggested price = landed ÷ (1 − target %)">Target<br>%</th><th class="num" title="Under each price: the suggested price at the target margin (click to use it)">Selling price<br><span class="qc-th-sub">suggested</span></th>
       <th class="num">Total<br>cost</th><th class="num">Total<br>selling</th><th class="num">Profit</th><th class="num">Margin</th>${locked ? '' : '<th></th>'}
     </tr></thead><tbody>${rows || `<tr><td colspan="16" class="muted qc-empty">No lines yet. Add the first one below.</td></tr>`}</tbody><tfoot><tr id="qc-foot"></tr></tfoot></table></div>
@@ -130,7 +136,7 @@ function refreshTotals() {
   let tc = 0, ts = 0, missing = 0;
   D.lines.forEach(r => { const c = calc(r); tc += c.tc; ts += c.ts; if (!c.landed) missing++; });
   const pr = ts - tc, pct = ts ? pr / ts * 100 : null;
-  document.getElementById('qc-foot').innerHTML = `<td colspan="11"><strong>Total</strong>${missing ? ` <span class="qc-low">· ${missing} line${missing > 1 ? 's' : ''} without cost</span>` : ''}</td>
+  document.getElementById('qc-foot').innerHTML = `<td colspan="${qcMore ? 11 : 9}"><strong>Total</strong>${missing ? ` <span class="qc-low">· ${missing} line${missing > 1 ? 's' : ''} without cost</span>` : ''}</td>
     <td class="num"><strong>${n2(tc)}</strong></td><td class="num"><strong>${n2(ts)}</strong></td>
     <td class="num"><strong>${n2(pr)}</strong></td><td class="num"><strong>${pctCell(pct)}</strong></td>${D.quotation.locked ? '' : '<td></td>'}`;
   const kpi = (v, l, cls) => `<div class="kpi"><div class="kpi-num ${cls || ''}">${v}</div><div class="kpi-label">${l}</div></div>`;

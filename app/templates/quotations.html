@@ -14,6 +14,7 @@
 
 <div class="panel" id="add-panel" style="display:none;">
   <div class="editor-head">
+    <button type="button" class="btn btn-ghost btn-sm qe-back" id="qe-back" title="Back to the list">← Quotations</button>
     <h2 id="form-title">New quotation</h2>
     <button type="button" class="btn btn-sm" id="top-preview-btn" title="See the quotation PDF exactly as it is in this form - nothing is saved">Preview PDF</button>
     <div class="status-bar" id="status-bar" style="display:none;">
@@ -29,8 +30,16 @@
   </div>
   <div class="import-note" id="import-note" style="display:none;"></div>
   <div class="lock-note" id="lock-note" style="display:none;">Accepted by the client, so this quotation is locked. Use <strong>Revise</strong> to make a new version.</div>
+  <div class="tabs qe-tabs" id="qe-tabs" role="tablist">
+    <button type="button" class="tab" data-pane="lines">Lines <span class="tab-count" id="qe-n-lines">0</span></button>
+    <button type="button" class="tab" data-pane="details">Client &amp; terms</button>
+    <button type="button" class="tab" data-pane="rooms">Rooms</button>
+    <button type="button" class="tab" data-pane="costing">Costing</button>
+  </div>
   <form id="quote-form">
     <input type="hidden" id="editing-id">
+    <div class="qe-pane" data-pane="details">
+    <h3 class="qe-h">Client</h3>
     <div class="form-grid">
       <div class="field">
         <label>Customer</label>
@@ -68,8 +77,8 @@
       <div class="field"><label>Subject</label><input name="subject" placeholder="Quotation for Landscape Lighting"></div>
       <div class="field"><label>Quote date <button type="button" class="link-btn" id="q-date-today" title="Set to today's date">today</button></label><input name="quote_date" type="date" id="q-date"></div>
     </div>
-    <details class="q-more" id="q-more">
-      <summary>Terms &amp; details <span class="muted">(filled with the usual values — open only to change)</span></summary>
+    <h3 class="qe-h">Terms &amp; details <span class="muted">(filled with the usual values)</span></h3>
+    <div class="q-more" id="q-more">
       <div class="form-grid">
       <div class="field"><label>Currency</label><input name="currency" value="AED"></div>
       <div class="field"><label>Valid until</label><input name="valid_until" type="date"></div>
@@ -88,9 +97,10 @@
       <div class="field"><label>Prepared by (title)</label><input name="prepared_by_title" value="Division Head - Projects"></div>
       <div class="field span2"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
       </div>
-    </details>
+    </div>
+    </div>
 
-    <h2 style="margin-top:22px;">Line items</h2>
+    <div class="qe-pane" data-pane="lines">
     <div class="qp-insert" id="qp-insert" style="display:none"></div>
     <div class="qp" id="qp">
       <input id="qp-search" type="search" autocomplete="off" placeholder="Search products to add — name, SKU or brand (e.g. kor 21, cherub)">
@@ -108,8 +118,10 @@
         <button type="button" class="btn btn-ghost btn-sm" id="ad-cancel">Cancel</button>
         <button type="button" class="btn btn-ghost btn-sm" id="ad-all">Tick all</button></div>
     </div>
+    </div>
 
-    <details class="q-matrix" id="q-matrix">
+    <div class="qe-pane" data-pane="rooms">
+    <details class="q-matrix" id="q-matrix" open>
       <summary><strong>Rooms</strong> <span class="muted">— quantities per room; the totals become the line quantities</span> <span class="mx-sum" id="mx-sum"></span></summary>
       <div class="mx-tools">
         <button type="button" class="btn btn-sm" id="mx-read" title="Room names and the floor are read from the architect's plan; one PDF per floor, several at once is fine">Read rooms from layout PDF</button>
@@ -122,15 +134,19 @@
       <div class="mx-cols" id="mx-cols" hidden></div>
       <div class="mx-wrap" id="mx-wrap"></div>
     </details>
+    </div>
 
+    <div class="qe-pane" data-pane="costing">
+    <div class="qe-costing-link" id="qe-costing-link"></div>
     <div class="margin-summary" id="margin-summary">
       <div class="ms-row"><span>Revenue (goods)</span><strong id="ms-revenue">—</strong></div>
       <div class="ms-row"><span>Cost of goods</span><strong id="ms-cost">—</strong></div>
       <div class="ms-row ms-profit"><span>Profit</span><strong id="ms-profit">—</strong></div>
       <div class="ms-note">Internal only — never appears on the client PDF or Excel.</div>
     </div>
+    </div>
 
-    <div class="form-actions">
+    <div class="form-actions qe-actions">
       <button type="submit" class="btn">Save quotation</button>
       <span class="draft-actions" id="draft-menu" title="Shows exactly what's in this form, including unsaved changes"></span>
       <button type="button" class="btn btn-ghost" id="cancel-btn">Cancel</button>
@@ -148,7 +164,7 @@
 </div>
 
 <div class="chips" id="class-chips"></div>
-<div class="panel">
+<div class="panel" id="q-list-panel">
   <div class="bulk-bar" id="bulk-bar" hidden></div>
   <div id="quotations-table"></div>
 </div>
@@ -913,6 +929,7 @@ async function setImportedCategory(id, sel) {
 }
 
 function recalcMargins() {
+  if (typeof qeCounts === 'function') qeCounts();
   if (document.getElementById('q-matrix').open && typeof renderMatrix === 'function') renderMatrix(false);
   if (!isAdmin) return;
   let revenue = 0, cost = 0;
@@ -949,10 +966,36 @@ function recalcMargins() {
 document.getElementById('add-line').addEventListener('click', () => addLine());
 document.getElementById('add-section').addEventListener('click', () => addSection('', true));
 
+// The quotation opens as its own page: the list goes away, the editor fills the
+// screen and shows one part at a time (Lines · Client & terms · Rooms · Costing)
+let qePane = 'lines';
+function setPane(k) {
+  qePane = k;
+  document.querySelectorAll('#qe-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.pane === k));
+  document.querySelectorAll('#quote-form .qe-pane').forEach(p => { p.hidden = p.dataset.pane !== k; });
+  if (k === 'lines') renderPicker && renderPicker();
+  window.scrollTo({ top: 0 });
+}
+document.getElementById('qe-tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) setPane(t.dataset.pane); });
+document.getElementById('qe-back').addEventListener('click', () => hideAddPanel());
+function qeCounts() {
+  const n = document.querySelectorAll('#line-items .line-item-block').length;
+  document.getElementById('qe-n-lines').textContent = n;
+}
 function showAddPanel(title) {
   document.getElementById('form-title').textContent = title;
   document.getElementById('add-panel').style.display = 'block';
   document.getElementById('show-add-btn').style.display = 'none';
+  document.body.classList.add('q-editing');
+  const id = document.getElementById('editing-id').value;
+  // a saved quote opens on its lines; a new one on the client first
+  setPane(id ? 'lines' : 'details');
+  document.querySelector('#qe-tabs [data-pane="costing"]').style.display = isAdmin ? '' : 'none';
+  const link = document.getElementById('qe-costing-link');
+  link.innerHTML = id && isAdmin ? `<a class="btn btn-sm" href="/costing-sheet/${id}">Open the costing sheet</a>
+    <span class="muted">supplier prices, rates, shipping % and margin per line</span>` : (isAdmin ? '<span class="muted">Save the quotation first to open its costing sheet.</span>' : '');
+  if (id) history.replaceState(null, '', location.pathname + '?edit=' + id + location.hash);
+  setTimeout(qeCounts, 0);
 }
 // The Preview / PDF / Excel buttons at the top follow what's open: while a
 // saved quotation is open they act on that quotation alone; otherwise they
@@ -981,6 +1024,7 @@ function setHeaderButtons(q) {
 }
 
 function hideAddPanel() {
+  document.body.classList.remove('q-editing');
   setHeaderButtons(null);
   document.getElementById('add-panel').style.display = 'none';
   document.getElementById('show-add-btn').style.display = '';
@@ -1600,7 +1644,7 @@ function mxReset(m) {
   mxFull(false);
   matrix = m && m.floors ? { cols: m.cols || [], off: m.off || [], fcols: m.fcols || [], seen: m.seen || null, floors: m.floors } : { cols: [], off: [], fcols: [], floors: [] };
   mxSig = '';
-  document.getElementById('q-matrix').open = matrix.floors.length > 0;
+  document.getElementById('q-matrix').open = true;  // its own tab now
   document.getElementById('mx-cols').hidden = true;
   renderMatrix(true);
 }

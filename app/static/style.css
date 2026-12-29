@@ -1676,3 +1676,21 @@ table.types-table .tt-remind { width: 64px; }
 .kit-table .kit-qty { width: 70px; text-align: right; }
 .kit-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
 .kit-used { margin: 4px 0 0; font-size: 13px; }
+/* Quotation editor as its own page, one part at a time */
+body.q-editing .page-head, body.q-editing #cat-tabs, body.q-editing #status-tabs,
+body.q-editing #class-chips, body.q-editing #q-list-panel { display: none !important; }
+body.q-editing #add-panel { margin-top: 0; }
+body.q-editing #add-panel .editor-head { position: sticky; top: 0; z-index: 30; background: var(--white);
+  margin: -26px -28px 0; padding: 16px 28px 10px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
+.qe-back { margin-right: 6px; }
+.qe-tabs { margin: 12px 0 16px; }
+.qe-h { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
+.qe-pane[data-pane="details"] .qe-h:first-child { margin-top: 4px; }
+.qe-pane[hidden] { display: none !important; }
+body.q-editing .qe-actions { position: sticky; bottom: 0; z-index: 30; background: var(--white);
+  margin: 18px -28px -26px; padding: 12px 28px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.qe-costing-link { display: flex; gap: 10px; align-items: center; margin: 4px 0 14px; }
+body.q-editing #add-panel .editor-head { justify-content: flex-start; margin-bottom: 0; }
+body.q-editing #add-panel .editor-head .status-bar { margin-left: auto; }
+.qc-less .qc-x, .qc-less .qc-ref { display: none; }
+.qc-more-bar { display: flex; justify-content: flex-end; margin: -6px 0 6px; font-size: 13px; }
