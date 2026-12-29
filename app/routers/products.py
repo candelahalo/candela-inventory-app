@@ -127,14 +127,19 @@ def tidy_names_preview(db: Session = Depends(get_db), current: models.User = Dep
     """What would change: name and category per light fitting. Nothing is saved."""
     from app import name_tidy
     rows = []
+    taken = {sku for (sku,) in db.query(models.Product.sku).all()}
     for p in db.query(models.Product).filter(models.Product.is_active.is_(True)).order_by(models.Product.name).all():
         s = name_tidy.suggest(p)
         if not s:
             continue
         new, cat, notes = s
-        if new == (p.name or "").upper() and cat == (p.category or ""):
+        sku = _free_sku(naming.standard_sku(new, p.brand, cat), p.sku, taken)
+        if new == (p.name or "").upper() and cat == (p.category or "") and sku == p.sku:
             continue
-        rows.append({"id": p.id, "sku": p.sku, "brand": p.brand or "", "series": p.series or "", "variant": p.variant or "",
+        if sku != p.sku:
+            taken.add(sku)
+            notes = notes + ["SKU in the same pattern"]
+        rows.append({"id": p.id, "sku": p.sku, "new_sku": sku, "brand": p.brand or "", "series": p.series or "", "variant": p.variant or "",
                      "name": p.name, "category": p.category or "", "new_name": new, "new_category": cat, "notes": notes})
     # two products ending up with the same name differ only by CCT / finish: flag them
     seen = {}
@@ -150,8 +155,18 @@ def tidy_names_preview(db: Session = Depends(get_db), current: models.User = Dep
     return rows
 
 
+def _free_sku(want, own, taken):
+    """want, or want-2, -3 … when another product has it (its own SKU is fine)."""
+    if want == own or want not in taken:
+        return want
+    n = 2
+    while f"{want[:60]}-{n}" in taken and f"{want[:60]}-{n}" != own:
+        n += 1
+    return f"{want[:60]}-{n}"
+
+
 class TidyIn(BaseModel):
-    items: List[dict]  # [{id, name, category}]
+    items: List[dict]  # [{id, name, category, sku}]
 
 
 @router.post("/tidy-names")
@@ -164,11 +179,18 @@ def tidy_names_apply(payload: TidyIn, db: Session = Depends(get_db), current: mo
         cat = str(it.get("category") or "")
         if not p or not name:
             continue
-        old = p.name
+        old, old_sku = p.name, p.sku
         p.name = name
         if cat in PRODUCT_CATEGORIES:
             p.category = cat
-        log_activity(db, current.username, "product", p.id, f"{p.sku} — {p.name}", "renamed", f"tidy-up: was {old}")
+        sku = re.sub(r"[^A-Z0-9-]+", "-", str(it.get("sku") or "").upper()).strip("-")[:64]
+        if sku and sku != p.sku:
+            clash = db.query(models.Product).filter(models.Product.sku == sku, models.Product.id != p.id).first()
+            if clash:
+                raise HTTPException(status_code=400, detail=f"SKU {sku} is already used by {clash.name}")
+            p.sku = sku
+        log_activity(db, current.username, "product", p.id, f"{p.sku} — {p.name}", "renamed",
+                     f"tidy-up: was {old_sku} — {old}")
         n += 1
     db.commit()
     return {"changed": n}
