@@ -31,6 +31,13 @@ def merge(db, keep, others, username):
             m.reference = ((m.reference or "") + f" (was {o.sku})").strip()[:255]
         for d in db.query(models.Datasheet).filter(models.Datasheet.product_id == o.id):
             d.product_id = keep.id
+        for pp in db.query(models.ProductPart).filter(models.ProductPart.part_id == o.id):
+            pp.part_id = keep.id
+        for pp in db.query(models.ProductPart).filter(models.ProductPart.kit_id == o.id):
+            if db.query(models.ProductPart).filter(models.ProductPart.kit_id == keep.id).count():
+                db.delete(pp)  # the kept one has its own part list
+            else:
+                pp.kit_id = keep.id
         for f in ("image_path", "supplier", "factory_ref", "spec_summary", "series", "variant", "options"):
             if not getattr(keep, f) and getattr(o, f):
                 setattr(keep, f, getattr(o, f))

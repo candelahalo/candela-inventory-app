@@ -20,6 +20,7 @@ AUTO_BACKUP_KEEP_DAYS = 40
 # and a backup of backups is pointless bulk.
 BACKUP_TABLES = [
     ("products", models.Product),
+    ("product_parts", models.ProductPart),
     ("warehouses", models.Warehouse),
     ("stock_movements", models.StockMovement),
     ("customers", models.Customer),

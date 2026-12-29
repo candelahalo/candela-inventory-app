@@ -87,6 +87,23 @@
   </div>
 </div>
 
+<div class="panel kit-panel" id="kit-panel">
+  <div class="kit-head"><h2>Made of parts <span class="muted-label">(kit)</span></h2><span id="kit-can"></span></div>
+  <p class="muted-help" id="kit-help">For a fixture put together from parts, e.g. HALO KRILL M = trimless frame + CPM 60 module. The quote shows only this product;
+    the parts are what's bought and kept in stock. Drivers stay their own quote line.</p>
+  <div id="kit-used"></div>
+  <table class="imp-table kit-table"><thead><tr><th>Part</th><th>Factory model</th><th class="num">Qty</th><th class="num">In stock</th><th class="num admin-only">Cost (AED)</th><th></th></tr></thead>
+    <tbody id="kit-body"></tbody></table>
+  <datalist id="kit-products"></datalist>
+  <div class="kit-foot">
+    <button type="button" class="btn btn-ghost btn-sm" onclick="addKitPart()">+ Add part</button>
+    <span class="admin-only" id="kit-cost"></span>
+    <span style="flex:1"></span>
+    <label class="chk admin-only"><input type="checkbox" id="kit-usecost"> Use the parts' cost as this product's cost</label>
+    <button type="button" class="btn btn-sm" onclick="saveKit()">Save parts</button>
+  </div>
+</div>
+
 <div class="kpis" id="usage-kpis"></div>
 
 <div class="grid-2">
@@ -281,6 +298,54 @@ document.getElementById('product-form').addEventListener('submit', async (e) => 
   } catch (err) { toast(err.message, true); }
 });
 
+// ---------- Kit: made of parts ----------
+let kit = { parts: [] }, kitProducts = [];
+const kitLabel = p => `${p.name} · ${p.sku}`;
+async function loadKit() {
+  [kit, kitProducts] = await Promise.all([api(`/products/${productId}/kit`), kitProducts.length ? kitProducts : api('/products/?active_only=false')]);
+  document.getElementById('kit-products').innerHTML = kitProducts.filter(p => p.id !== productId).map(p => `<option value="${escHtml(kitLabel(p))}">`).join('');
+  renderKit();
+}
+function renderKit() {
+  const admin = isAdminSession();
+  document.querySelectorAll('#kit-panel .admin-only').forEach(el => { el.style.display = admin ? '' : 'none'; });
+  document.getElementById('kit-used').innerHTML = kit.used_in && kit.used_in.length
+    ? `<p class="kit-used">Part of: ${kit.used_in.map(k => `<a href="/products/view/${k.id}">${escHtml(k.name)}</a>`).join(', ')}</p>` : '';
+  document.getElementById('kit-body').innerHTML = kit.parts.map((r, i) => `<tr>
+    <td>${r.part_id ? `<a href="/products/view/${r.part_id}">${escHtml(r.name)}</a><div class="sub mono">${escHtml(r.sku)}</div>`
+      : `<input class="kit-pick" data-i="${i}" list="kit-products" placeholder="Search a product (the frame, the module…)">`}</td>
+    <td>${escHtml(r.factory_ref || '')}${r.supplier ? `<div class="sub">${escHtml(r.supplier)}</div>` : ''}</td>
+    <td class="num"><input class="kit-qty" data-i="${i}" type="number" min="0.01" step="any" value="${r.qty}"></td>
+    <td class="num">${r.part_id ? fmtNum(r.stock || 0, 0) : ''}</td>
+    <td class="num admin-only"${admin ? '' : ' style="display:none"'}>${r.part_id && r.cost_price != null ? fmtNum(r.cost_price * r.qty, 2) : ''}</td>
+    <td><button type="button" class="btn btn-ghost btn-sm" onclick="kit.parts.splice(${i},1); renderKit()" title="Remove">×</button></td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">No parts: this product is bought as one item.</td></tr>';
+  const cost = kit.parts.reduce((a, r) => a + (r.cost_price || 0) * (r.qty || 0), 0);
+  document.getElementById('kit-cost').textContent = kit.parts.length ? `Parts cost: AED ${fmtNum(cost, 2)}` : '';
+  document.getElementById('kit-can').innerHTML = kit.parts.length && kit.can_make != null
+    ? `<span class="badge ${kit.can_make ? 'imp-new' : 'low'}">Can make ${kit.can_make} from parts in stock</span>` : '';
+}
+function isAdminSession() { const s = getSession(); return !!(s && s.role === 'admin'); }
+function addKitPart() { kit.parts.push({ part_id: null, qty: 1 }); renderKit(); const p = document.querySelectorAll('.kit-pick'); if (p.length) p[p.length - 1].focus(); }
+document.getElementById('kit-body').addEventListener('change', e => {
+  const i = +e.target.dataset.i;
+  if (e.target.classList.contains('kit-pick')) {
+    const p = kitProducts.find(x => kitLabel(x) === e.target.value);
+    if (!p) { toast('Pick a product from the list', true); return; }
+    Object.assign(kit.parts[i], { part_id: p.id, sku: p.sku, name: p.name, factory_ref: p.factory_ref || '', supplier: p.supplier || '', cost_price: p.cost_price, stock: null });
+    setTimeout(renderKit, 0);  // not inside the blur that fired this
+  }
+  if (e.target.classList.contains('kit-qty')) kit.parts[i].qty = parseFloat(e.target.value) || 1;
+});
+async function saveKit() {
+  const parts = kit.parts.filter(r => r.part_id).map(r => ({ part_id: r.part_id, qty: r.qty || 1 }));
+  try {
+    kit = await api(`/products/${productId}/kit`, { method: 'PUT', body: JSON.stringify({ parts, use_parts_cost: document.getElementById('kit-usecost').checked }) });
+    renderKit(); toast(parts.length ? 'Parts saved' : 'Parts removed');
+    if (document.getElementById('kit-usecost').checked) location.reload();
+  } catch (err) { toast(err.message, true); }
+}
+
 // ---------- Series & options ----------
 const optKey = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 20);
 function optChoiceRow(c) {
@@ -412,6 +477,7 @@ document.querySelectorAll('input[name=ds-mode]').forEach(r => r.addEventListener
 (async () => {
   await loadProduct();
   await loadDatasheets();
+  loadKit().catch(() => {});
 })();
 
 // Suppliers used before, for the "Usual supplier" type-ahead

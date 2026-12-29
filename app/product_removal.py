@@ -50,6 +50,8 @@ def remove_products(db, products, username, detail=None):
         line.product_id = None
     for m in db.query(models.StockMovement).filter(models.StockMovement.product_id.in_(ids)).all():
         db.delete(m)
+    for pp in db.query(models.ProductPart).filter((models.ProductPart.kit_id.in_(ids)) | (models.ProductPart.part_id.in_(ids))).all():
+        db.delete(pp)  # a removed kit loses its part list; a removed part leaves its kits
     for s in db.query(models.Datasheet).filter(models.Datasheet.product_id.in_(ids)).all():
         try:
             os.remove(url_to_disk_path(s.file_path))

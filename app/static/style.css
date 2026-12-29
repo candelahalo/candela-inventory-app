@@ -1668,3 +1668,11 @@ table.types-table .tt-remind { width: 64px; }
 .cat-move .btn { padding: 2px 7px; }
 .cat-gone td { background: #FDF0EE; }
 .cat-gone .cat-name { text-decoration: line-through; }
+/* Product page: kit (made of parts) */
+.kit-head { display: flex; align-items: center; gap: 12px; }
+.kit-head h2 { margin: 0; }
+.kit-table { margin-top: 8px; }
+.kit-table .kit-pick { min-width: 320px; }
+.kit-table .kit-qty { width: 70px; text-align: right; }
+.kit-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.kit-used { margin: 4px 0 0; font-size: 13px; }

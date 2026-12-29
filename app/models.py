@@ -120,6 +120,19 @@ class StockMovement(Base):
     project = relationship("Project", back_populates="stock_movements")
 
 
+class ProductPart(Base):
+    """A kit's part: HALO KRILL M = 1 x trimless frame + 1 x CPM 60 module. The kit is
+    what's quoted; the parts are what's bought and kept in stock."""
+    __tablename__ = "product_parts"
+
+    id = Column(Integer, primary_key=True)
+    kit_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    part_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    qty = Column(Float, nullable=False, default=1.0, server_default="1")
+
+    part = relationship("Product", foreign_keys=[part_id])
+
+
 class Customer(Base):
     __tablename__ = "customers"
 

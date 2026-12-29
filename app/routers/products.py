@@ -112,6 +112,85 @@ def find_duplicates(name: str = "", brand: Optional[str] = None, category: Optio
     return out
 
 
+# ---- Kits: a product made of parts (HALO KRILL M = trimless frame + CPM 60 module) ----
+
+def _on_hand(db, pid):
+    from sqlalchemy import case, func
+    q = db.query(func.coalesce(func.sum(case((models.StockMovement.movement_type == models.MovementType.out,
+                                              -models.StockMovement.quantity), else_=models.StockMovement.quantity)), 0))
+    return float(q.filter(models.StockMovement.product_id == pid).scalar() or 0)
+
+
+def kit_info(db, p, admin=True):
+    import math
+    parts = db.query(models.ProductPart).filter(models.ProductPart.kit_id == p.id).order_by(models.ProductPart.id).all()
+    rows, cost, can = [], 0.0, None
+    for pp in parts:
+        part = pp.part
+        stock = _on_hand(db, part.id)
+        rows.append({"part_id": part.id, "sku": part.sku, "name": part.name, "factory_ref": part.factory_ref or "",
+                     "supplier": part.supplier or "", "qty": pp.qty, "stock": stock,
+                     **({"cost_price": part.cost_price or 0.0} if admin else {})})
+        cost += (part.cost_price or 0.0) * pp.qty
+        n = math.floor(stock / pp.qty) if pp.qty else 0
+        can = n if can is None else min(can, n)
+    used = [{"id": k.id, "sku": k.sku, "name": k.name} for k in
+            db.query(models.Product).join(models.ProductPart, models.ProductPart.kit_id == models.Product.id)
+            .filter(models.ProductPart.part_id == p.id).order_by(models.Product.name).all()]
+    return {"parts": rows, "used_in": used, "can_make": max(can, 0) if can is not None else None,
+            **({"parts_cost": round(cost, 2)} if admin else {})}
+
+
+@router.get("/{product_id}/kit")
+def get_kit(product_id: int, db: Session = Depends(get_db), current: models.User = Depends(auth.get_current_user)):
+    p = db.query(models.Product).get(product_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return kit_info(db, p, current.role == "admin")
+
+
+class KitPartIn(BaseModel):
+    part_id: int
+    qty: float = 1
+
+
+class KitIn(BaseModel):
+    parts: List[KitPartIn]
+    use_parts_cost: bool = False  # the kit's cost = the parts' landed costs added up
+
+
+@router.put("/{product_id}/kit")
+def save_kit(product_id: int, payload: KitIn, db: Session = Depends(get_db), current: models.User = Depends(auth.get_current_user)):
+    p = db.query(models.Product).get(product_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if payload.parts and db.query(models.ProductPart).filter(models.ProductPart.part_id == p.id).count():
+        raise HTTPException(status_code=400, detail=f"{p.name} is itself a part of a kit, so it can't have parts")
+    seen = set()
+    for it in payload.parts:
+        part = db.query(models.Product).get(it.part_id)
+        if not part or part.id == p.id:
+            raise HTTPException(status_code=400, detail="Pick a part other than the product itself")
+        if part.id in seen:
+            raise HTTPException(status_code=400, detail=f"{part.name} is in the list twice")
+        if db.query(models.ProductPart).filter(models.ProductPart.kit_id == part.id).count():
+            raise HTTPException(status_code=400, detail=f"{part.name} is a kit itself; a part can't have parts")
+        if not (0 < it.qty <= 1000):
+            raise HTTPException(status_code=400, detail=f"{part.name}: quantity must be more than 0")
+        seen.add(part.id)
+    db.query(models.ProductPart).filter(models.ProductPart.kit_id == p.id).delete(synchronize_session=False)
+    for it in payload.parts:
+        db.add(models.ProductPart(kit_id=p.id, part_id=it.part_id, qty=it.qty))
+    db.flush()
+    info = kit_info(db, p)
+    if payload.use_parts_cost and current.role == "admin" and payload.parts:
+        p.cost_currency, p.cost_amount, p.landed_pct, p.cost_price = "AED", info["parts_cost"], 0.0, info["parts_cost"]
+    log_activity(db, current.username, "product", p.id, f"{p.sku} — {p.name}", "updated",
+                 "parts: " + ", ".join(f"{r['qty']:g} × {r['name']}" for r in info["parts"]) if info["parts"] else "parts removed")
+    db.commit()
+    return kit_info(db, p, current.role == "admin")
+
+
 # ---- Retail / residential / both (lighting) ----
 
 SEGMENTS = ("retail", "residential", "both")
