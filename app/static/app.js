@@ -135,8 +135,9 @@ function segmentMatch(seg, active) {
   if (active === 'unset') return !seg;
   return seg === active || seg === 'both';
 }
-function segmentChipsHtml(active, count, onclick) {
-  return SEGMENT_TABS.map(([k, l]) => `<button type="button" class="chip${k === active ? ' active' : ''}" onclick="${onclick}('${k}')">${l} <span class="n">${count(k)}</span></button>`).join('');
+function segmentChipsHtml(active, count, onclick, allLast) {
+  const tabs = allLast ? [...SEGMENT_TABS.slice(1), SEGMENT_TABS[0]] : SEGMENT_TABS;
+  return tabs.map(([k, l]) => `<button type="button" class="chip${k === active ? ' active' : ''}" onclick="${onclick}('${k}')">${l} <span class="n">${count(k)}</span></button>`).join('');
 }
 function readSegment(key) { try { return localStorage.getItem(key) || 'all'; } catch (e) { return 'all'; } }
 function divisionSwitchHtml(active) {

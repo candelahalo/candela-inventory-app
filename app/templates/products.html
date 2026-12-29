@@ -168,12 +168,12 @@ function renderTabs() {
   document.getElementById('division-switch').innerHTML = divisionSwitchHtml(activeDivision);
   const segEl = document.getElementById('seg-chips');
   segEl.style.display = activeDivision === 'lighting' ? '' : 'none';
-  segEl.innerHTML = segmentChipsHtml(activeSeg, k => productsCache.filter(p => divisionOf(p.category) === 'lighting' && segmentMatch(p.segment, k)).length, 'setSeg');
+  segEl.innerHTML = segmentChipsHtml(activeSeg, k => productsCache.filter(p => divisionOf(p.category) === 'lighting' && segmentMatch(p.segment, k)).length, 'setSeg', true);
   const count = cat => cat === 'all' ? productsCache.filter(inDivision).length
     : cat === 'other' ? productsCache.filter(p => isOtherCategory(p.category) && inSeg(p)).length
     : productsCache.filter(p => p.category === cat && inSeg(p)).length;
-  const cats = ['all', ...categoriesOf(activeDivision),
-    ...(activeDivision === 'lighting' && count('other') ? ['other'] : [])];
+  const cats = [...categoriesOf(activeDivision),
+    ...(activeDivision === 'lighting' && count('other') ? ['other'] : []), 'all'];  // All last
   if (!cats.includes(activeCategory)) activeCategory = 'all';
   document.getElementById('category-tabs').innerHTML = cats.map(c => `
     <button type="button" class="tab${c === activeCategory ? ' active' : ''}" role="tab" aria-selected="${c === activeCategory}"${c === 'BOH' ? ' title="Back of House"' : ''}
