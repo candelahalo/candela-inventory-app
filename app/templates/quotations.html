@@ -357,10 +357,11 @@ function renderPicker() {
     const fam = seriesOf(p);
     const title = p.series ? `${p.series} <span class="qp-sizes">${fam.map(x => escHtml(x.variant || '')).join(' / ')}</span>` : escHtml(p.name);
     const price = p.series ? 'from ' + fmtNum(Math.min(...fam.map(x => x.selling_price || 0)), 0) : fmtNum(p.selling_price || 0, 0);
-    return `<button type="button" class="qp-card" data-id="${p.id}" title="${escHtml(p.name)}">
+    return `<div class="qp-tile"><button type="button" class="qp-card" data-id="${p.id}" title="${escHtml(p.name)}">
       ${p.image_path ? `<img src="${p.image_path}" alt="">` : '<span class="qp-noimg"></span>'}
       <span class="qp-name">${title}</span>
-      <span class="qp-meta">${escHtml(p.brand || '')} · AED ${price}</span></button>`;
+      <span class="qp-meta">${escHtml(p.brand || '')} · AED ${price}</span></button>
+      ${isAdmin ? `<button type="button" class="qp-more" data-id="${p.id}" title="Change category or remove">⋯</button>` : ''}</div>`;
   }).join('') + (list.length > 40 ? `<div class="qp-hint">${list.length - 40} more — type more letters to narrow down.</div>` : '')
     + (!list.length ? '<div class="qp-hint">No product matches. Use “+ Add line by hand” for something not in the list.</div>' : '');
 }
@@ -377,7 +378,56 @@ document.getElementById('qp-chips').addEventListener('click', e => {
   pickerCat = b.dataset.cat;
   renderPicker();
 });
+// ⋯ on a product: move it to another category, or remove it from the products (admin)
+function closeQpMenu() { document.querySelectorAll('.qp-menu').forEach(m => m.remove()); }
+function openQpMenu(btn) {
+  closeQpMenu();
+  const p = productsCache.find(x => x.id === +btn.dataset.id);
+  if (!p) return;
+  const fam = seriesOf(p), label = p.series ? `${p.series} (${fam.map(x => x.variant || x.name).join(', ')})` : p.name;
+  const menu = document.createElement('div');
+  menu.className = 'qp-menu';
+  menu.innerHTML = `<div class="qp-menu-t">${escHtml(label)}</div>
+    <label>Category <select class="qp-menu-cat"><option value="">No category</option>${categoryOptionsHtml(PRODUCT_CATEGORIES, p.category || '', isAutoQuote() ? 'automation' : isLightQuote() ? 'lighting' : null)}</select></label>
+    <div class="qp-menu-row"><button type="button" class="btn btn-sm qp-menu-save">Move</button>
+      <button type="button" class="btn btn-ghost btn-sm btn-danger qp-menu-del">Remove product…</button>
+      <a class="btn btn-ghost btn-sm" href="/products/view/${p.id}" target="_blank">Open</a></div>`;
+  document.body.appendChild(menu);  // over everything, not clipped by the scrolling grid
+  const r = btn.getBoundingClientRect();
+  const t = btn.parentElement.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(t.left, window.innerWidth - 310)) + 'px';
+  menu.style.top = Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8) + 'px';
+  menu.addEventListener('click', ev => ev.stopPropagation());
+  menu.querySelector('.qp-menu-save').addEventListener('click', async () => {
+    const cat = menu.querySelector('.qp-menu-cat').value;
+    try {
+      for (const x of fam) await api(`/products/${x.id}/category?category=${encodeURIComponent(cat)}`, { method: 'PUT' });
+      fam.forEach(x => { x.category = cat || null; });
+      closeQpMenu(); toast(`${label} moved to ${cat || 'no category'}`); renderPicker();
+    } catch (err) { toast(err.message, true); }
+  });
+  menu.querySelector('.qp-menu-del').addEventListener('click', async () => {
+    const ids = fam.map(x => x.id);
+    let im = {};
+    try { im = await api('/products/bulk-delete/check', { method: 'POST', body: JSON.stringify({ ids }) }); } catch (err) { toast(err.message, true); return; }
+    const used = [im.quotation_lines ? `${im.quotation_lines} quote line${im.quotation_lines === 1 ? '' : 's'} (they keep their text)` : '',
+      im.order_lines ? `${im.order_lines} order line${im.order_lines === 1 ? '' : 's'} (they keep their text)` : '',
+      im.stock_movements ? `${im.stock_movements} stock record${im.stock_movements === 1 ? '' : 's'} (deleted)` : '',
+      im.datasheets ? `${im.datasheets} datasheet${im.datasheets === 1 ? '' : 's'} (deleted)` : ''].filter(Boolean);
+    if (!confirm(`Remove ${label} from the products for good?${used.length ? '\n\nUsed on: ' + used.join(', ') : '\n\nNot used anywhere.'}`)) return;
+    try {
+      await api('/products/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) });
+      productsCache = productsCache.filter(x => !ids.includes(x.id));
+      closeQpMenu(); toast(`${label} removed`); renderPicker();
+    } catch (err) { toast(err.message, true); }
+  });
+}
+document.addEventListener('click', e => { if (!e.target.closest('.qp-menu') && !e.target.closest('.qp-more')) closeQpMenu(); });
+document.getElementById('qp-grid').addEventListener('scroll', closeQpMenu);
+window.addEventListener('scroll', closeQpMenu, { passive: true });
 document.getElementById('qp-grid').addEventListener('click', e => {
+  const more = e.target.closest('.qp-more');
+  if (more) { e.stopPropagation(); openQpMenu(more); return; }
   const card = e.target.closest('.qp-card');
   if (!card) return;
   addProductLine(parseInt(card.dataset.id));
