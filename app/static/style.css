@@ -1639,3 +1639,5 @@ table.types-table .tt-remind { width: 64px; }
 .sup-supplies { color: var(--ink); }
 .tab.tab-inactive { margin-left: auto; }
 #fw-chips { margin: 0 0 10px; }
+.li-opt-in { display: flex; gap: 4px; align-items: center; }
+.li-ral { width: 74px; padding: 4px 6px; font-size: 13px; }

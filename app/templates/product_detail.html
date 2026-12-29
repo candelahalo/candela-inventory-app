@@ -71,8 +71,10 @@
           </div>
           <div id="opt-groups"></div>
           <button type="button" class="btn btn-ghost btn-sm" onclick="addOptGroup()">+ Add option</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="haloStandardOptions()" title="Finish, colour temperature, beam (and DALI / on-off for track), with the ordering code">HALO standard options</button>
           <p class="muted-help">Products with the same Series show once in a quote; you then pick the Size and each option.
-            The ordering code is the size's code (e.g. CHB-S); the options go in the quote description.</p>
+            The ordering code is built from the options, e.g. KRILL-S-17W-{finish}-{cct}-{beam}: KRILL-S-17W-BK-30-24.
+            Custom RAL: the RAL number is typed on the quote line (code RAL9006).</p>
         </details>
       </div>
       <div class="form-actions">
@@ -300,6 +302,25 @@ function addOptGroup(g) {
   label.addEventListener('input', showKey);
   showKey();
   document.getElementById('opt-groups').appendChild(el);
+}
+// HALO set: finish, CCT, beam; dimming only on track (its driver is built in). One wattage per size.
+function haloStandardOptions() {
+  const f = document.getElementById('product-form') || document.querySelector('form');
+  const val = n => ((f.querySelector(`[name="${n}"]`) || {}).value || '').trim();
+  if (document.querySelector('#opt-groups .opt-group') && !confirm('Replace the options already here with the HALO standard set?')) return;
+  const series = val('series').toUpperCase() || val('name').split(/\s+/)[0].toUpperCase();
+  const size = val('variant').toUpperCase();
+  const watt = ((val('name') + ' ' + val('spec_summary')).match(/(\d+(?:\.\d+)?)\s*W\b/i) || [])[1];
+  const track = /track/i.test(val('category')) || /track/i.test(val('name'));
+  document.getElementById('opt-groups').innerHTML = '';
+  addOptGroup({ key: 'finish', label: 'Finish', choices: [{ label: 'White', code: 'WH' }, { label: 'Black', code: 'BK' }, { label: 'Custom RAL', code: 'RAL' }] });
+  addOptGroup({ key: 'cct', label: 'CCT', choices: [{ label: '2700K', code: '27' }, { label: '3000K', code: '30' }, { label: '4000K', code: '40' }] });
+  addOptGroup({ key: 'beam', label: 'Beam angle', choices: [{ label: '15°', code: '15' }, { label: '24°', code: '24' }, { label: '36°', code: '36' }] });
+  if (track) addOptGroup({ key: 'dimming', label: 'Dimming', choices: [{ label: 'On/off', code: 'ON' }, { label: 'DALI', code: 'DA' }] });
+  const base = [series, size, watt ? watt + 'W' : ''].filter(Boolean).join('-');
+  document.getElementById('opt-code').value = `${base}-{finish}-{cct}-{beam}${track ? '-{dimming}' : ''}`;
+  document.getElementById('series-box').open = true;
+  toast(`HALO options added${watt ? '' : ' (no wattage found in the name: add it to the code)'}. Set the + Price for Custom RAL, then Save.`);
 }
 function collectOptions() {
   const groups = [...document.querySelectorAll('#opt-groups .opt-group')].map(el => ({

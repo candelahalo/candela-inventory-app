@@ -418,9 +418,20 @@ function lineProduct(block) {
   const id = parseInt(block.querySelector('.li-product').value);
   return productsCache.find(x => x.id === id) || null;
 }
+// "Custom RAL" (code RAL) takes the RAL number typed next to it: chosen RAL9006, code …-RAL9006-…
+const isRal = v => /^RAL\d+$/i.test(v || '');
+function choiceFor(g, v) { return g.choices.find(c => c.code === v) || (isRal(v) ? g.choices.find(c => c.code === 'RAL') : null); }
+function choiceLabel(c, v) { return c.code === 'RAL' && isRal(v) ? 'RAL ' + v.slice(3) : c.label; }
 function lineOptionsChosen(block) {
   const out = {};
-  block.querySelectorAll('.li-opts-row select[data-key]').forEach(s => { out[s.dataset.key] = s.value; });
+  block.querySelectorAll('.li-opts-row select[data-key]').forEach(s => {
+    let v = s.value;
+    if (v === 'RAL') {
+      const n = ((s.parentElement.querySelector('.li-ral') || {}).value || '').replace(/\D/g, '');
+      if (n) v = 'RAL' + n;
+    }
+    out[s.dataset.key] = v;
+  });
   return Object.keys(out).length ? out : null;
 }
 // Size + one dropdown per option, under the line
@@ -434,9 +445,12 @@ function renderLineOptions(block, chosen) {
   let html = fam.length > 1 ? `<label class="li-opt"><span>Size</span><select class="li-size">${fam.map(x =>
     `<option value="${x.id}"${x.id === p.id ? ' selected' : ''}>${escHtml(x.variant || x.name)}</option>`).join('')}</select></label>` : '';
   html += groups.map(g => {
-    const cur = g.choices.some(c => c.code === chosen[g.key]) ? chosen[g.key] : g.choices[0].code;
-    return `<label class="li-opt"><span>${escHtml(g.label)}</span><select data-key="${escHtml(g.key)}">${g.choices.map(c =>
-      `<option value="${escHtml(c.code)}"${c.code === cur ? ' selected' : ''}>${escHtml(c.label)}${c.price ? ' (+' + fmtNum(c.price, 0) + ')' : ''}</option>`).join('')}</select></label>`;
+    const hit = choiceFor(g, chosen[g.key]);
+    const cur = hit ? hit.code : g.choices[0].code;
+    const ral = g.choices.some(c => c.code === 'RAL');
+    return `<label class="li-opt"><span>${escHtml(g.label)}</span><span class="li-opt-in"><select data-key="${escHtml(g.key)}">${g.choices.map(c =>
+      `<option value="${escHtml(c.code)}"${c.code === cur ? ' selected' : ''}>${escHtml(c.label)}${c.price ? ' (+' + fmtNum(c.price, 0) + ')' : ''}</option>`).join('')}</select>${ral
+      ? `<input class="li-ral mono" placeholder="RAL no." inputmode="numeric" maxlength="4" value="${isRal(chosen[g.key]) ? escHtml(chosen[g.key].slice(3)) : ''}"${cur === 'RAL' ? '' : ' style="display:none"'}>` : ''}</span></label>`;
   }).join('');
   html += `<span class="li-code mono" title="Ordering code"></span>`;
   row.innerHTML = html;
@@ -448,7 +462,7 @@ function optionExtra(block) {
   const p = lineProduct(block), chosen = lineOptionsChosen(block) || {};
   let price = 0, cost = 0;
   for (const g of (p && p.options && p.options.groups) || []) {
-    const c = g.choices.find(x => x.code === chosen[g.key]);
+    const c = choiceFor(g, chosen[g.key]);
     if (c) { price += c.price || 0; cost += c.cost || 0; }
   }
   return { price, cost };
@@ -488,12 +502,13 @@ function applyLineOptions(block) {
   const groups = (p.options && p.options.groups) || [];
   let lines = block.querySelector('.li-desc').value.split('\n');
   for (const g of groups) {
-    const c = g.choices.find(x => x.code === chosen[g.key]);
+    const c = choiceFor(g, chosen[g.key]);
     if (!c) continue;
     const re = OPTION_SPEC[g.key] || new RegExp('^' + g.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const i = lines.findIndex(l => re.test(l.trim()) && l.includes(':'));
-    if (i >= 0) lines[i] = lines[i].slice(0, lines[i].indexOf(':') + 1) + ' ' + c.label;
-    else lines.push(`${g.label}: ${c.label}`);
+    const lab = choiceLabel(c, chosen[g.key]);
+    if (i >= 0) lines[i] = lines[i].slice(0, lines[i].indexOf(':') + 1) + ' ' + lab;
+    else lines.push(`${g.label}: ${lab}`);
   }
   const code = lineCode(block);
   if (code) {
@@ -805,8 +820,13 @@ function addLine(item) {
       sel.value = String(id);
       sel.dispatchEvent(new Event('change'));
     } else if (e.target.dataset.key) {
+      const ral = e.target.parentElement.querySelector('.li-ral');
+      if (ral) { ral.style.display = e.target.value === 'RAL' ? '' : 'none'; if (e.target.value === 'RAL') ral.focus(); }
       applyLineOptions(block);
     }
+  });
+  block.querySelector('.li-opts-row').addEventListener('input', e => {
+    if (e.target.classList.contains('li-ral')) applyLineOptions(block);
   });
   // For a brand-new line, prefill price and spec from the preselected product.
   // When editing an existing line, keep the values that were saved on the quotation.
