@@ -59,6 +59,7 @@
 </div>
 
 <div class="div-switch" id="division-switch"></div>
+<div class="chips seg-chips" id="seg-chips"></div>
 <div class="tabs" id="category-tabs" role="tablist"></div>
 
 <div class="panel">
@@ -90,6 +91,9 @@ const isOtherCategory = c => !PRODUCT_CATEGORIES.includes(c || '');
 const inCategory = c => activeCategory === 'all' ? divisionOf(c) === activeDivision
   : activeCategory === 'other' ? isOtherCategory(c) : c === activeCategory;
 const productOf = id => productsCache.find(x => x.id === id) || {};
+let activeSeg = readSegment('stockSeg');
+const inSeg = id => activeDivision !== 'lighting' || segmentMatch(productOf(id).segment, activeSeg);
+function setSeg(k) { activeSeg = k; try { localStorage.setItem('stockSeg', k); } catch (e) {} renderTabs(); renderLevels(); renderMovements(); }
 
 function stockReportParams() {
   return activeCategory === 'all' ? '' : '&category=' + encodeURIComponent(activeCategory);
@@ -108,8 +112,12 @@ function setDivision(d) {
 function renderTabs() {
   // Counts are products in stock (distinct product lines), per category
   document.getElementById('division-switch').innerHTML = divisionSwitchHtml(activeDivision);
-  const count = cat => new Set(levelsCache.filter(l => cat === 'all' ? divisionOf(l.category) === activeDivision
-    : cat === 'other' ? isOtherCategory(l.category) : l.category === cat).map(l => l.product_id)).size;
+  const segEl = document.getElementById('seg-chips');
+  segEl.style.display = activeDivision === 'lighting' ? '' : 'none';
+  segEl.innerHTML = segmentChipsHtml(activeSeg, k => new Set(levelsCache.filter(l => divisionOf(l.category) === 'lighting'
+    && segmentMatch(productOf(l.product_id).segment, k)).map(l => l.product_id)).size, 'setSeg');
+  const count = cat => new Set(levelsCache.filter(l => inSeg(l.product_id) && (cat === 'all' ? divisionOf(l.category) === activeDivision
+    : cat === 'other' ? isOtherCategory(l.category) : l.category === cat)).map(l => l.product_id)).size;
   const cats = ['all', ...categoriesOf(activeDivision),
     ...(activeDivision === 'lighting' && count('other') ? ['other'] : [])];
   if (!cats.includes(activeCategory)) activeCategory = 'all';
@@ -185,7 +193,7 @@ async function loadLevels() {
 }
 
 function renderLevels() {
-  const levels = levelsCache.filter(l => inCategory(l.category));
+  const levels = levelsCache.filter(l => inCategory(l.category) && inSeg(l.product_id));
   DataTable.render({
     containerId: 'levels-table',
     storageKey: 'stock-levels',
@@ -211,7 +219,7 @@ async function loadMovements() {
 function renderMovements() {
   const movements = movementsCache.filter(m => {
     const p = productOf(m.product_id);
-    return inCategory(p.category);
+    return inCategory(p.category) && inSeg(m.product_id);
   });
   DataTable.render({
     containerId: 'movements-table',

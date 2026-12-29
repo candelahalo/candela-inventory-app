@@ -15,6 +15,7 @@ class ProductBase(BaseModel):
     brand: Optional[str] = None
     supplier: Optional[str] = None  # usual supplier (HALO is own brand: varies)
     factory_ref: Optional[str] = None  # maker's own name / model, staff reference only
+    segment: Optional[str] = None  # lighting: retail / residential / both
     unit: str = "pcs"
     # Cost as the supplier quotes it plus a landed-cost %; cost_price (AED,
     # landed) is worked out from these on save. Leave cost_amount out to give

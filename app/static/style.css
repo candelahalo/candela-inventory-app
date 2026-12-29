@@ -1652,3 +1652,4 @@ table.types-table .tt-remind { width: 64px; }
 .tn-dup td { background: #FDF6EC; }
 .tn-chg { color: var(--amber-deep); }
 .tn-card .modal-foot { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
+.seg-chips { margin: 0 0 10px; }

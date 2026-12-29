@@ -54,6 +54,8 @@
         <div class="field"><label>Category</label><select name="category"></select></div>
         <div class="field"><label>Brand</label><input name="brand"></div>
         <div class="field"><label>Usual supplier</label><input name="supplier" list="supplier-list" placeholder="Who we buy it from"><datalist id="supplier-list"></datalist></div>
+        <div class="field light-only-seg"><label>Used for</label><select name="segment">
+          <option value="">Not set</option><option value="retail">Retail</option><option value="residential">Residential</option><option value="both">Retail &amp; residential</option></select></div>
         <div class="field"><label>Factory name / model <span class="muted-label">(staff reference, never printed)</span></label><input name="factory_ref" maxlength="255" placeholder="e.g. SOPHIA PLUS SP01"></div>
         <div class="field"><label>Unit</label><input name="unit"></div>
         <div class="field"><label>Reorder level</label><input name="reorder_level" type="number"></div>
@@ -186,6 +188,8 @@ async function loadProduct() {
   form.selling_price.value = product.selling_price;
   form.spec_summary.value = product.spec_summary || '';
   form.factory_ref.value = product.factory_ref || '';
+  form.segment.value = product.segment || '';
+  document.querySelector('.light-only-seg').style.display = divisionOf(product.category) === 'lighting' ? '' : 'none';
   form.description.value = product.description || '';
   form.features.value = product.features || '';
   applyKind();

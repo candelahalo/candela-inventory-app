@@ -104,6 +104,7 @@
 </div>
 
 <div class="div-switch" id="division-switch"></div>
+<div class="chips seg-chips" id="seg-chips"></div>
 <div class="tabs" id="category-tabs" role="tablist"></div>
 
 <div class="panel">
@@ -141,7 +142,10 @@ document.addEventListener('DOMContentLoaded', () => {
 let activeCategory = readHashFilters().category || 'all';
 let activeDivision = readHashFilters().division || (activeCategory !== 'all' && activeCategory !== 'other' ? divisionOf(activeCategory) : 'lighting');
 const isOtherCategory = c => !PRODUCT_CATEGORIES.includes(c || '');
-const inDivision = p => divisionOf(p.category) === activeDivision;
+let activeSeg = readSegment('productsSeg');
+const inSeg = p => activeDivision !== 'lighting' || segmentMatch(p.segment, activeSeg);
+const inDivision = p => divisionOf(p.category) === activeDivision && inSeg(p);
+function setSeg(k) { activeSeg = k; try { localStorage.setItem('productsSeg', k); } catch (e) {} renderProducts(); }
 
 function productsReportParams() {
   return activeCategory === 'all' ? '' : '&category=' + encodeURIComponent(activeCategory);
@@ -162,9 +166,12 @@ function setDivision(d) {
 function renderTabs() {
   try { sessionStorage.setItem('productsTab', location.hash); } catch (e) { /* no storage */ }
   document.getElementById('division-switch').innerHTML = divisionSwitchHtml(activeDivision);
+  const segEl = document.getElementById('seg-chips');
+  segEl.style.display = activeDivision === 'lighting' ? '' : 'none';
+  segEl.innerHTML = segmentChipsHtml(activeSeg, k => productsCache.filter(p => divisionOf(p.category) === 'lighting' && segmentMatch(p.segment, k)).length, 'setSeg');
   const count = cat => cat === 'all' ? productsCache.filter(inDivision).length
-    : cat === 'other' ? productsCache.filter(p => isOtherCategory(p.category)).length
-    : productsCache.filter(p => p.category === cat).length;
+    : cat === 'other' ? productsCache.filter(p => isOtherCategory(p.category) && inSeg(p)).length
+    : productsCache.filter(p => p.category === cat && inSeg(p)).length;
   const cats = ['all', ...categoriesOf(activeDivision),
     ...(activeDivision === 'lighting' && count('other') ? ['other'] : [])];
   if (!cats.includes(activeCategory)) activeCategory = 'all';
@@ -327,6 +334,15 @@ async function deleteProduct(id, name) {
   } catch (err) { toast(err.message, true); }
 }
 
+async function setSegmentFor(ids, segment) {
+  try {
+    const r = await api('/products/set-segment', { method: 'POST', body: JSON.stringify({ ids, segment }) });
+    productsCache.forEach(p => { if (ids.includes(p.id)) p.segment = segment; });
+    DataTable.clearSelection('products'); bulkBar('bulk-bar', [], 'product');
+    toast(`${r.changed} product${r.changed === 1 ? '' : 's'}: ${SEGMENT_LABELS[segment]}`); renderProducts();
+  } catch (err) { toast(err.message, true); }
+}
+
 // ---- Tidy names ----
 let tnRows = [];
 async function openTidy() {
@@ -411,8 +427,8 @@ async function loadProducts() {
 function renderProducts() {
   renderTabs();
   const rows = activeCategory === 'all' ? productsCache.filter(inDivision)
-    : activeCategory === 'other' ? productsCache.filter(p => isOtherCategory(p.category))
-    : productsCache.filter(p => p.category === activeCategory);
+    : activeCategory === 'other' ? productsCache.filter(p => isOtherCategory(p.category) && inSeg(p))
+    : productsCache.filter(p => p.category === activeCategory && inSeg(p));
 
   DataTable.render({
     containerId: 'products-table',
@@ -424,7 +440,8 @@ function renderProducts() {
           : `<div class="thumb-empty"></div>` },
       { key: 'sku', label: 'SKU', value: p => p.sku, render: p => `<a href="/products/view/${p.id}" class="mono">${p.sku}</a>` },
       { key: 'name', label: 'Name', value: p => p.name, render: p => `<a href="/products/view/${p.id}" class="dt-name">${p.name}</a>` },
-      { key: 'category', label: 'Category', value: p => p.category || '', render: p => p.category || '—' },
+      { key: 'category', label: 'Category', value: p => p.category || '', render: p => (p.category || '—')
+          + (divisionOf(p.category) === 'lighting' ? `<div class="sub">${p.segment ? SEGMENT_LABELS[p.segment] : '<span class="muted">retail / residential not set</span>'}</div>` : '') },
       { key: 'datasheets', label: 'Datasheet', value: p => p.datasheet_mode || 'supplier',
         render: p => p.datasheet_mode === 'none' ? '<span class="muted" title="Not needed">n/a</span>'
           : p.datasheet_mode === 'halo' ? '<span class="badge" title="HALO datasheet, made automatically">HALO auto</span>'
@@ -437,7 +454,9 @@ function renderProducts() {
     rows: rows,
     // Admins can tick several products and delete them together
     select: isAdminUser() ? { id: p => p.id, onChange: ids => bulkBar('bulk-bar', ids, 'product', bulkDeleteProducts,
-      () => { DataTable.clearSelection('products'); renderProducts(); }) } : null,
+      () => { DataTable.clearSelection('products'); renderProducts(); },
+      activeDivision === 'lighting' ? [['retail', 'Retail'], ['residential', 'Residential'], ['both', 'Both']]
+        .map(([k, l]) => ({ label: 'Mark ' + l, onClick: ids => setSegmentFor(ids, k) })) : []) } : null,
     actions: p => `
       <a class="btn btn-ghost btn-sm" href="/products/view/${p.id}">Open</a>
       <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteProduct(${p.id}, '${p.name.replace(/'/g, "\\'")}')">Delete</button>
@@ -709,7 +728,7 @@ async function addTickedAccessories() {
   if (!items.length) return '';
   const f = document.getElementById('product-form');
   const r = await api('/products/accessories', { method: 'POST', body: JSON.stringify({
-    brand: f.brand.value || null, supplier: f.supplier.value || null,
+    brand: f.brand.value || null, supplier: f.supplier.value || null, segment: ['retail', 'residential'].includes(activeSeg) ? activeSeg : null,
     used_for: document.getElementById('acc-for').value.trim() || null,
     category: document.getElementById('acc-cat').value, items }) });
   return r.created.length + (r.skipped.length ? ` (${r.skipped.length} already in Products, not added again)` : '');

@@ -126,6 +126,18 @@ const AUTOMATION_CATEGORIES = ['Lighting Control', 'Keypads & Switches', 'Curtai
 // Lighting or Automation: products / stock show one at a time (no category counts as Lighting)
 const divisionOf = cat => AUTOMATION_CATEGORIES.includes(cat || '') ? 'automation' : 'lighting';
 const categoriesOf = division => PRODUCT_CATEGORIES.filter(c => divisionOf(c) === division);
+// Lighting products: retail / residential / both (both shows under each); empty = not set
+const SEGMENT_TABS = [['all', 'All'], ['retail', 'Retail'], ['residential', 'Residential'], ['unset', 'Not set']];
+const SEGMENT_LABELS = { retail: 'Retail', residential: 'Residential', both: 'Retail & residential' };
+function segmentMatch(seg, active) {
+  if (!active || active === 'all') return true;
+  if (active === 'unset') return !seg;
+  return seg === active || seg === 'both';
+}
+function segmentChipsHtml(active, count, onclick) {
+  return SEGMENT_TABS.map(([k, l]) => `<button type="button" class="chip${k === active ? ' active' : ''}" onclick="${onclick}('${k}')">${l} <span class="n">${count(k)}</span></button>`).join('');
+}
+function readSegment(key) { try { return localStorage.getItem(key) || 'all'; } catch (e) { return 'all'; } }
 function divisionSwitchHtml(active) {
   return ['lighting', 'automation'].map(d => `<button type="button" class="div-btn${d === active ? ' on' : ''}"
     onclick="setDivision('${d}')">${d === 'lighting' ? 'Lighting' : 'Automation'}</button>`).join('');

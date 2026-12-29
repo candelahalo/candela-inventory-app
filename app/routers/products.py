@@ -17,6 +17,8 @@ from app import naming
 def _standardise(db, data, current_id=None):
     """Name in the shared pattern; SKU made from it when left empty."""
     data["name"] = naming.standard_name(data.get("name"), data.get("brand"), data.get("category"))
+    if data.get("segment") not in ("retail", "residential", "both"):
+        data["segment"] = None
     if not (data.get("sku") or "").strip():
         sku = base = naming.standard_sku(data["name"], data.get("brand"), data.get("category"))
         i = 2
@@ -96,6 +98,28 @@ def find_duplicates(name: str = "", brand: Optional[str] = None, category: Optio
     return out
 
 
+# ---- Retail / residential / both (lighting) ----
+
+SEGMENTS = ("retail", "residential", "both")
+
+
+class SegmentIn(BaseModel):
+    ids: List[int]
+    segment: Optional[str] = None
+
+
+@router.post("/set-segment")
+def set_segment(payload: SegmentIn, db: Session = Depends(get_db), current: models.User = Depends(auth.get_current_user)):
+    seg = payload.segment if payload.segment in SEGMENTS else None
+    n = 0
+    for p in db.query(models.Product).filter(models.Product.id.in_(payload.ids or [0])).all():
+        p.segment = seg
+        n += 1
+    log_activity(db, current.username, "product", None, f"{n} products", "updated", f"used for: {seg or 'not set'}")
+    db.commit()
+    return {"changed": n}
+
+
 # ---- Name tidy-up: one pattern, FAMILY + SIZE + VERSION + WATTAGE (see app/name_tidy.py) ----
 
 @router.get("/tidy-names")
@@ -169,7 +193,7 @@ def update_product(product_id: int, payload: schemas.ProductCreate, db: Session 
     clash = db.query(models.Product).filter(models.Product.sku == data["sku"], models.Product.id != product_id).first()
     if clash:
         raise HTTPException(status_code=400, detail="SKU already used by " + clash.name)
-    for key in ("product_type", "description", "features", "series", "variant", "options", "factory_ref"):
+    for key in ("product_type", "description", "features", "series", "variant", "options", "factory_ref", "segment"):
         if key not in payload.model_fields_set:
             data.pop(key)  # not sent (no longer / not on that form): keep what's stored
     for key, value in data.items():
