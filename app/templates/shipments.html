@@ -6,11 +6,23 @@
     <h1>Shipments</h1>
     <p>Enter freight and customs once. The cost is split between the orders and projects in the shipment.</p>
   </div>
-  <div class="head-actions"><button class="btn" id="add-btn">+ New shipment</button></div>
+  <div class="head-actions">
+    <button class="btn btn-ghost" id="fw-add-btn">+ Add forwarder</button>
+    <button class="btn" id="add-btn">+ New shipment</button>
+  </div>
 </div>
 
-<div class="lock-note late" id="free-note" hidden></div>
-<div class="panel"><div id="ship-table"></div></div>
+<div class="tabs" id="ship-tabs" role="tablist"></div>
+<div id="tab-shipments">
+  <div class="lock-note late" id="free-note" hidden></div>
+  <div class="panel"><div id="ship-table"></div></div>
+</div>
+<div id="tab-forwarders" style="display:none;">
+  <div class="kpis" id="fw-kpis"></div>
+  <div class="bulk-bar" id="fw-bulk" hidden></div>
+  <div class="panel"><div id="fw-table"></div></div>
+</div>
+<datalist id="fw-names"></datalist>
 
 <div id="sh-overlay" class="modal-overlay">
   <div class="modal-card sh-card" role="dialog" aria-modal="true" aria-labelledby="sh-title">
@@ -33,7 +45,7 @@
 
       <h3 class="po-sec">3 · Tracking</h3>
       <div class="form-grid sh-grid3">
-        <div class="field"><label for="f-fwd">Forwarder / courier</label><input id="f-fwd" name="forwarder" maxlength="255"></div>
+        <div class="field"><label for="f-fwd">Forwarder / courier</label><input id="f-fwd" name="forwarder" maxlength="255" list="fw-names" placeholder="Pick from the list or type"></div>
         <div class="field"><label for="f-awb">AWB / B/L / tracking no.</label><input id="f-awb" name="tracking_no" maxlength="120"></div>
         <div class="field"><label for="f-boe">Bill of entry no.</label><input id="f-boe" name="customs_ref" maxlength="120"></div>
         <div class="field"><label for="f-disp">Dispatched on</label><input id="f-disp" name="dispatch_date" type="date"></div>
@@ -58,6 +70,7 @@
     </form>
   </div>
 </div>
+{% include "_supplier_form.html" %}
 {% endblock %}
 
 {% block script %}
@@ -68,7 +81,59 @@ const TEXTS = ['freight_ref', 'forwarder', 'tracking_no', 'customs_ref', 'other_
 const DATES = ['dispatch_date', 'expected_date', 'arrived_date', 'cleared_date'];
 const STAGE = { ready: 'Not shipped', shipped: 'In transit', arrived: 'Arrived', cleared: 'Customs cleared', received: 'In stock' };
 const form = document.getElementById('sh-form');
-let shipments = [], free = [], editing = null;
+let shipments = [], free = [], editing = null, forwarders = [], isAdmin = false;
+let shipTab = new URLSearchParams(location.search).get('tab') === 'forwarders' ? 'forwarders'
+  : (() => { try { return localStorage.getItem('shipTab') || 'shipments'; } catch (e) { return 'shipments'; } })();
+function setShipTab(t) { shipTab = t; try { localStorage.setItem('shipTab', t); } catch (e) {} renderTabs(); }
+function renderTabs() {
+  document.getElementById('ship-tabs').innerHTML = [['shipments', 'Shipments', shipments.length], ['forwarders', 'Forwarders', forwarders.length]]
+    .map(([k, l, n]) => `<button type="button" class="tab${k === shipTab ? ' active' : ''}" role="tab" aria-selected="${k === shipTab}"
+      onclick="setShipTab('${k}')">${l} <span class="tab-count">${n}</span></button>`).join('');
+  document.getElementById('tab-shipments').style.display = shipTab === 'shipments' ? '' : 'none';
+  document.getElementById('tab-forwarders').style.display = shipTab === 'forwarders' ? '' : 'none';
+  document.getElementById('add-btn').style.display = shipTab === 'shipments' ? '' : 'none';
+  document.getElementById('fw-add-btn').style.display = shipTab === 'forwarders' ? '' : 'none';
+}
+
+// Forwarders: cargo, shipping and courier companies (suppliers of type Logistics)
+function renderForwarders() {
+  const year = new Date().getFullYear();
+  const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
+  document.getElementById('fw-kpis').innerHTML = kpi(forwarders.length, 'Forwarders')
+    + kpi(forwarders.reduce((a, f) => a + f.open_shipments, 0), 'Shipments not cleared')
+    + (isAdmin ? kpi(fmtNum(forwarders.reduce((a, f) => a + (f.paid_year || 0), 0), 0), `AED freight & customs ${year}`) : '');
+  document.getElementById('fw-names').innerHTML = forwarders.map(f => `<option value="${esc(f.name)}">`).join('');
+  DataTable.render({
+    containerId: 'fw-table', storageKey: 'forwarders', rows: forwarders,
+    emptyMessage: 'No forwarders yet. Add one, or set a supplier\'s Type to Logistics.',
+    columns: [
+      { key: 'name', label: 'Forwarder', value: f => f.name,
+        render: f => `<a class="panel-link" href="/suppliers/view/${f.id}">${esc(f.name)}</a>${f.country ? `<div class="sub">${esc(f.country)}</div>` : ''}` },
+      { key: 'contact', label: 'Contact', value: f => f.contact_person,
+        render: f => f.contact_person || f.email || f.phone ? `${esc(f.contact_person || '')}${f.email ? `<div class="sub"><a href="mailto:${esc(f.email)}">${esc(f.email)}</a></div>` : ''}${f.phone ? `<div class="sub">${esc(f.phone)}</div>` : ''}` : '<span class="muted">—</span>' },
+      { key: 'ships', label: 'Shipments', numeric: true, value: f => f.shipments,
+        render: f => `${f.shipments || '—'}${f.open_shipments ? `<div class="sub">${f.open_shipments} not cleared</div>` : ''}` },
+      ...(isAdmin ? [{ key: 'paid', label: `Freight & customs ${year} (AED)`, numeric: true, value: f => f.paid_year || 0,
+        render: f => f.paid_year ? `${fmtNum(f.paid_year, 2)}<div class="sub nowrap">freight ${fmtNum(f.freight_year, 2)} · customs ${fmtNum(f.customs_year, 2)}</div>` : '—' }] : []),
+      { key: 'last', label: 'Last shipment', value: f => f.last_shipment || '', render: f => f.last_shipment ? fmtDate(f.last_shipment) : '—' },
+    ],
+    select: { id: f => f.id, onChange: ids => bulkBar('fw-bulk', ids, 'forwarder', deleteForwarders,
+      () => { DataTable.clearSelection('forwarders'); renderForwarders(); }) },
+    actions: f => `<a class="btn btn-ghost btn-sm" href="/suppliers/view/${f.id}">Open</a>
+      <button class="btn btn-ghost btn-sm" onclick="openSupplierForm(forwarders.find(x => x.id === ${f.id}))">Edit</button>`,
+  });
+}
+async function deleteForwarders(ids) {
+  if (!confirm(`Delete ${ids.length} forwarder${ids.length === 1 ? '' : 's'}? Shipments keep the forwarder's name.`)) return;
+  try {
+    const r = await api('/suppliers/delete-many', { method: 'POST', body: JSON.stringify({ ids }) });
+    DataTable.clearSelection('forwarders'); bulkBar('fw-bulk', [], 'forwarder');
+    toast(`${r.deleted} deleted`); await loadForwarders();
+  } catch (err) { toast(err.message, true); }
+}
+async function loadForwarders() { forwarders = await api('/suppliers/?kind=logistics'); renderForwarders(); renderTabs(); }
+document.getElementById('fw-add-btn').addEventListener('click', () => openSupplierForm(null, { kind: 'logistics' }));
+onSupplierSaved = () => loadForwarders();
 
 function render() {
   const note = document.getElementById('free-note');
@@ -166,8 +231,14 @@ async function deleteShip(id) {
 
 async function load() {
   [shipments, free] = await Promise.all([api('/shipments/'), api('/shipments/free-orders')]);
-  render();
+  render(); renderTabs();
 }
-load().catch(err => toast('Could not load shipments: ' + err.message, true));
+(() => { const ss = getSession(); isAdmin = !!(ss && ss.role === 'admin'); setSupplierFormAdmin(isAdmin); })();
+renderTabs();
+load().then(() => {  // opened from a forwarder's page: show that shipment
+  const id = Number(new URLSearchParams(location.search).get('open'));
+  if (id && shipments.find(s => s.id === id)) { setShipTab('shipments'); editShip(id); }
+}).catch(err => toast('Could not load shipments: ' + err.message, true));
+loadForwarders().catch(err => toast('Could not load forwarders: ' + err.message, true));
 </script>
 {% endblock %}

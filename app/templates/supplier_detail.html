@@ -7,7 +7,7 @@
     <p id="sd-sub"></p>
   </div>
   <div class="head-actions">
-    <a class="btn btn-ghost" href="/suppliers">← All suppliers</a>
+    <a class="btn btn-ghost" id="sd-back" href="/suppliers">← All suppliers</a>
     <button class="btn btn-ghost" id="sd-del" style="display:none;" onclick="deleteSupplier()">Delete</button>
     <button class="btn" onclick="openSupplierForm(S)">Edit</button>
   </div>
@@ -34,12 +34,26 @@ function infoBox(title, rows) {
 }
 
 function render() {
+  const logi = S.kind === 'logistics';
+  if (logi && !['shipments', 'documents'].includes(tab)) tab = 'shipments';
+  if (!logi && tab === 'shipments') tab = 'orders';
   document.getElementById('sd-name').textContent = S.name;
-  document.getElementById('sd-sub').textContent = [S.brands, S.country, S.region && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier';
+  document.getElementById('sd-sub').textContent = [logi ? 'Forwarder / courier' : S.brands, S.country, S.region && REGION_LABELS[S.region]].filter(Boolean).join(' · ') || 'Supplier';
+  const back = document.getElementById('sd-back');
+  back.href = logi ? '/shipments?tab=forwarders' : '/suppliers';
+  back.textContent = logi ? '← Forwarders' : '← All suppliers';
+  document.querySelectorAll('a[href="/suppliers"], a[href="/shipments"]').forEach(a => {
+    if (a.closest('.head-actions')) return;
+    a.classList.toggle('active', a.getAttribute('href') === (logi ? '/shipments' : '/suppliers'));
+  });
   document.getElementById('sd-del').style.display = '';
   const kpi = (v, l) => `<div class="kpi"><div class="kpi-num">${v}</div><div class="kpi-label">${l}</div></div>`;
-  document.getElementById('sd-kpis').innerHTML = kpi(S.orders, 'Orders') + kpi(S.open_orders, 'Open orders')
-    + (isAdmin ? kpi(fmtNum(S.spend_year || 0, 2), `AED spent in ${new Date().getFullYear()}`) : '')
+  const year = new Date().getFullYear();
+  document.getElementById('sd-kpis').innerHTML = logi
+    ? kpi(S.shipments, 'Shipments') + kpi(S.open_shipments, 'Not cleared yet')
+      + (isAdmin ? kpi(fmtNum(S.freight_year || 0, 2), `Freight ${year} (AED)`) + kpi(fmtNum(S.customs_year || 0, 2), `Customs & clearance ${year}`) : '')
+    : kpi(S.orders, 'Orders') + kpi(S.open_orders, 'Open orders')
+    + (isAdmin ? kpi(fmtNum(S.spend_year || 0, 2), `AED spent in ${year}`) : '')
     + kpi(S.products, 'Products');
   const web = S.website ? `<a href="${/^https?:/.test(S.website) ? esc(S.website) : 'https://' + esc(S.website)}" target="_blank" rel="noopener">${esc(S.website)}</a>` : '';
   document.getElementById('sd-info').innerHTML =
@@ -49,10 +63,11 @@ function render() {
       ['Lead time', esc(S.lead_time)], ['Notes', esc(S.notes).replace(/\n/g, '<br>')]])
     + (isAdmin ? infoBox('Bank details', [['Bank', esc(S.bank_name)], ['Account', esc(S.account_name)],
       ['IBAN', S.iban ? `<span class="mono">${esc(S.iban)}</span>` : ''], ['SWIFT', S.swift ? `<span class="mono">${esc(S.swift)}</span>` : '']]) : '');
-  const tabs = [['orders', 'Orders', S.order_list.length], ['products', 'Products', S.product_list.length], ['documents', 'Documents', S.documents.length]];
+  const tabs = logi ? [['shipments', 'Shipments', S.shipment_list.length], ['documents', 'Documents', S.documents.length]]
+    : [['orders', 'Orders', S.order_list.length], ['products', 'Products', S.product_list.length], ['documents', 'Documents', S.documents.length]];
   document.getElementById('sd-tabs').innerHTML = tabs.map(([k, l, n]) =>
     `<button type="button" class="tab${k === tab ? ' active' : ''}" onclick="setTab('${k}')">${l} <span class="tab-count">${n}</span></button>`).join('');
-  ({ orders: renderOrders, products: renderProducts, documents: renderDocs })[tab]();
+  ({ orders: renderOrders, products: renderProducts, shipments: renderShipments, documents: renderDocs })[tab]();
 }
 function setTab(k) { tab = k; render(); }
 
@@ -67,6 +82,26 @@ function renderOrders() {
       { key: 'st', label: 'Status', value: o => o.status, render: o => `<span class="badge">${esc(o.status)}</span>` },
       ...(isAdmin ? [{ key: 'tot', label: 'Value', numeric: true, value: o => o.total_aed ?? o.total,
         render: o => `${esc(o.currency)} ${fmtNum(o.total, 2)}${o.currency !== 'AED' && o.total_aed != null ? `<div class="sub">AED ${fmtNum(o.total_aed, 2)}</div>` : ''}` }] : []),
+    ],
+  });
+}
+
+function renderShipments() {
+  const st = sh => sh.cleared_date ? 'Cleared ' + fmtDate(sh.cleared_date) : sh.arrived_date ? 'Arrived ' + fmtDate(sh.arrived_date)
+    : sh.dispatch_date ? 'In transit' + (sh.expected_date ? ' · ETA ' + fmtDate(sh.expected_date) : '') : 'Not shipped';
+  DataTable.render({
+    containerId: 'sd-body', storageKey: 'forwarder-shipments', rows: S.shipment_list,
+    emptyMessage: 'No shipments with this forwarder yet. Pick it as the forwarder on a shipment.',
+    columns: [
+      { key: 'num', label: 'Shipment', value: sh => sh.shipment_number,
+        render: sh => `<a class="panel-link" href="/shipments?open=${sh.id}">${esc(sh.shipment_number)}</a>${sh.tracking_no ? `<div class="sub">${esc(sh.tracking_no)}</div>` : ''}` },
+      { key: 'orders', label: 'Orders', value: sh => sh.orders.join(), render: sh => esc(sh.orders.join(', ') || '—') },
+      { key: 'disp', label: 'Dispatched', value: sh => sh.dispatch_date || '', render: sh => sh.dispatch_date ? fmtDate(sh.dispatch_date) : '—' },
+      { key: 'st', label: 'Stage', value: sh => st(sh), render: sh => esc(st(sh)) },
+      ...(isAdmin ? [
+        { key: 'fr', label: 'Freight', numeric: true, value: sh => sh.freight || 0, render: sh => sh.freight != null ? fmtNum(sh.freight, 2) : '—' },
+        { key: 'cu', label: 'Customs & clearance', numeric: true, value: sh => (sh.customs || 0) + (sh.clearance || 0),
+          render: sh => sh.customs != null || sh.clearance != null ? fmtNum((sh.customs || 0) + (sh.clearance || 0), 2) : '—' }] : []),
     ],
   });
 }
@@ -117,8 +152,8 @@ async function deleteDoc(id) {
   catch (err) { toast(err.message, true); }
 }
 async function deleteSupplier() {
-  if (!confirm(`Delete ${S.name}? Its products and orders keep the name; its documents are removed.`)) return;
-  try { await api('/suppliers/' + SID, { method: 'DELETE' }); location.href = '/suppliers'; }
+  if (!confirm(`Delete ${S.name}? Its ${S.kind === 'logistics' ? 'shipments' : 'products'} and orders keep the name; its documents are removed.`)) return;
+  try { await api('/suppliers/' + SID, { method: 'DELETE' }); location.href = S.kind === 'logistics' ? '/shipments?tab=forwarders' : '/suppliers'; }
   catch (err) { toast(err.message, true); }
 }
 

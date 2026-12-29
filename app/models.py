@@ -744,6 +744,7 @@ class Supplier(Base):
     country = Column(String(80))
     region = Column(String(20))     # europe / local (UAE) / china / other — set from the country, editable
     trn = Column(String(30))        # VAT / tax registration number
+    kind = Column(String(20))       # goods (empty) / logistics: forwarders, couriers, cargo - listed on Shipments
     zoho_id = Column(String(40))    # Zoho contact id, so a second Zoho import matches the same supplier
     website = Column(String(255))
     address = Column(Text)

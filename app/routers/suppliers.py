@@ -6,6 +6,7 @@ are the ones carrying its name (any case). Renaming a supplier renames it there 
 Costs, order values and bank details are for admins only.
 """
 import os
+import re
 import uuid
 from datetime import date
 from pathlib import Path
@@ -42,6 +43,19 @@ EUROPE = {"united kingdom", "uk", "england", "scotland", "great britain", "irela
 LOCAL = {"uae", "u.a.e", "u.a.e.", "united arab emirates", "dubai", "abu dhabi", "sharjah", "ajman",
          "ras al khaimah", "fujairah", "umm al quwain"}
 CHINA = {"china", "prc", "p.r. china", "peoples republic of china", "people's republic of china", "hong kong"}
+
+
+# cargo, shipping, courier and forwarder companies: listed on the Shipments page, not Suppliers
+LOGISTICS_WORDS = re.compile(r"cargo|shipping|logistic|courier|freight|forwarder|forwarding|clearing|maritime|\bdhl\b"
+                             r"|aramex|fedex|\bups\b|porter|movers", re.I)
+
+
+def kind_for(name):
+    return "logistics" if LOGISTICS_WORDS.search(name or "") else "goods"
+
+
+def _kind(s):
+    return "logistics" if s.kind == "logistics" else "goods"
 
 
 def region_for(country):
@@ -84,6 +98,31 @@ def _products(db, name):
             .order_by(models.Product.name).all())
 
 
+def _shipments(db, name):
+    return (db.query(models.Shipment)
+            .filter(func.lower(func.trim(models.Shipment.forwarder)) == name.strip().lower())
+            .order_by(models.Shipment.id.desc()).all())
+
+
+def _ship_date(sh):
+    return sh.dispatch_date or sh.arrived_date or sh.created_at
+
+
+def _logistics_summary(ships, admin):
+    """Shipments a forwarder carried; for admins, freight + customs + clearance entered this year."""
+    year = date.today().year
+    open_ = sum(1 for sh in ships if not sh.cleared_date)
+    out = {"shipments": len(ships), "open_shipments": open_}
+    last = max((_ship_date(sh) for sh in ships if _ship_date(sh)), default=None)
+    out["last_shipment"] = last.isoformat() if last else None
+    if admin:
+        this = [sh for sh in ships if _ship_date(sh) and _ship_date(sh).year == year]
+        out["freight_year"] = round(sum(sh.freight_cost or 0 for sh in this), 2)
+        out["customs_year"] = round(sum((sh.customs_cost or 0) + (sh.clearance_cost or 0) for sh in this), 2)
+        out["paid_year"] = round(out["freight_year"] + out["customs_year"], 2)
+    return out
+
+
 def _summary(db, s, orders, rates, admin):
     year = date.today().year
     live = [o for o in orders if o.status != "cancelled"]
@@ -106,15 +145,20 @@ def _summary(db, s, orders, rates, admin):
 
 def _out(s, admin, extra=None):
     d = {"id": s.id, "name": s.name, **{f: getattr(s, f) or "" for f in FIELDS if admin or f not in BANK},
-         "region": s.region or "",
+         "region": s.region or "", "kind": _kind(s),
          "updated_at": s.updated_at.isoformat() if s.updated_at else None}
     return {**d, **(extra or {})}
 
 
 @router.get("/")
-def list_suppliers(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+def list_suppliers(kind: str = Query("goods"), db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    """Suppliers of goods (default), or kind=logistics: forwarders, couriers, cargo (for the Shipments page)."""
     admin, rates = _is_admin(user), fx.rates(db)
-    sups = db.query(models.Supplier).order_by(models.Supplier.name).all()
+    q = db.query(models.Supplier).order_by(models.Supplier.name)
+    if kind == "logistics":
+        return [_out(s, admin, _logistics_summary(_shipments(db, s.name), admin))
+                for s in q.filter(models.Supplier.kind == "logistics").all()]
+    sups = q.filter((models.Supplier.kind.is_(None)) | (models.Supplier.kind != "logistics")).all()
     # products per supplier name, in one query
     counts = dict(db.query(func.lower(func.trim(models.Product.supplier)), func.count(models.Product.id))
                   .group_by(func.lower(func.trim(models.Product.supplier))).all())
@@ -218,7 +262,7 @@ def _vendor(r):
         "phone": g("mobilephone", "phone", "mobile phone", "work phone"),
         "country": country, "address": address[:1000], "currency": cur if len(cur) == 3 else "",
         "payment_terms": terms, "trn": g("tax registration number", "trn", "vat registration number")[:30],
-        "website": g("website"), "status": g("status"),
+        "website": g("website"), "status": g("status"), "kind": kind_for(name),
     }
 
 
@@ -277,7 +321,7 @@ async def import_save(file: UploadFile = File(...), rows: str = Form(...), db: S
             k = _key(v["name"])
             if k in made:
                 continue
-            s = models.Supplier(name=v["name"], zoho_id=v["zoho_id"] or None, region=v["region"] or None,
+            s = models.Supplier(name=v["name"], zoho_id=v["zoho_id"] or None, region=v["region"] or None, kind=v["kind"],
                                 **{f: (v[f] or None) for f in IMPORT_FIELDS})
             db.add(s)
             made[k] = s
@@ -301,6 +345,21 @@ async def import_save(file: UploadFile = File(...), rows: str = Form(...), db: S
 def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     admin, rates = _is_admin(user), fx.rates(db)
     s = _get(db, sid)
+    docs = [{"id": d.id, "title": d.title or d.filename, "filename": d.filename, "uploaded_by": d.uploaded_by,
+             "uploaded_at": d.uploaded_at.isoformat() if d.uploaded_at else None} for d in s.documents]
+    if _kind(s) == "logistics":
+        ships = _shipments(db, s.name)
+        return _out(s, admin, {
+            **_logistics_summary(ships, admin), "documents": docs,
+            "shipment_list": [{"id": sh.id, "shipment_number": sh.shipment_number, "tracking_no": sh.tracking_no,
+                               "dispatch_date": sh.dispatch_date.isoformat() if sh.dispatch_date else None,
+                               "expected_date": sh.expected_date.isoformat() if sh.expected_date else None,
+                               "arrived_date": sh.arrived_date.isoformat() if sh.arrived_date else None,
+                               "cleared_date": sh.cleared_date.isoformat() if sh.cleared_date else None,
+                               "orders": [o.po_number for o in sh.orders],
+                               **({"freight": sh.freight_cost, "customs": sh.customs_cost, "clearance": sh.clearance_cost} if admin else {})}
+                              for sh in ships],
+        })
     orders = _orders(db, s.name)
     prods = _products(db, s.name)
     return _out(s, admin, {
@@ -314,8 +373,7 @@ def get_supplier(sid: int, db: Session = Depends(get_db), user: models.User = De
         "product_list": [{"id": p.id, "sku": p.sku, "name": p.name, "category": p.category, "brand": p.brand,
                           **({"cost_amount": p.cost_amount, "cost_currency": p.cost_currency, "cost_price": p.cost_price,
                               "selling_price": p.selling_price} if admin else {})} for p in prods],
-        "documents": [{"id": d.id, "title": d.title or d.filename, "filename": d.filename, "uploaded_by": d.uploaded_by,
-                       "uploaded_at": d.uploaded_at.isoformat() if d.uploaded_at else None} for d in s.documents],
+        "documents": docs,
     })
 
 
@@ -327,6 +385,7 @@ class SupplierIn(BaseModel):
     country: str = ""
     region: str = ""
     trn: str = ""
+    kind: str = ""
     website: str = ""
     address: str = ""
     brands: str = ""
@@ -358,6 +417,10 @@ def _apply(db, s, p: SupplierIn, admin):
             continue  # only admins see or change bank details
         v = getattr(p, f).strip()
         setattr(s, f, (v.upper() if f in ("currency", "iban", "swift", "trn") else v)[:lim.get(f, 255)] or None)
+    if p.kind in ("goods", "logistics"):
+        s.kind = p.kind
+    elif not s.kind:
+        s.kind = kind_for(name)
     reg = p.region.strip().lower()
     s.region = reg if reg in REGIONS else region_for(s.country)
     return name
@@ -381,7 +444,14 @@ def update_supplier(sid: int, payload: SupplierIn, db: Session = Depends(get_db)
     renamed = 0
     if new != old:
         s.name = new
-        if payload.rename_everywhere:  # products and orders carry the name as text
+        if payload.rename_everywhere and _kind(s) == "logistics":  # shipments and orders name their forwarder as text
+            for sh in _shipments(db, old):
+                sh.forwarder = new
+                renamed += 1
+            for o in db.query(models.PurchaseOrder).filter(func.lower(func.trim(models.PurchaseOrder.forwarder)) == old.strip().lower()):
+                o.forwarder = new
+                renamed += 1
+        elif payload.rename_everywhere:  # products and orders carry the name as text
             for p in _products(db, old):
                 p.supplier = new
                 renamed += 1

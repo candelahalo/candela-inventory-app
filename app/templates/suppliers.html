@@ -132,7 +132,7 @@ function ziRender() {
       : r.action === 'same' ? `<div class="sub">${esc(r.match.name)}</div>` : '';
     return `<tr class="${can ? '' : 'zi-off'}"><td class="td-check"><input type="checkbox" ${can ? '' : 'disabled'} ${ziTick.has(r.row) ? 'checked' : ''}
         onchange="ziToggle(${r.row}, this.checked)"></td>
-      <td>${esc(r.name)}${r.trn ? `<div class="sub">TRN ${esc(r.trn)}</div>` : ''}</td>
+      <td>${esc(r.name)}${r.kind === 'logistics' ? '<div class="sub zi-logi">Logistics → listed on Shipments</div>' : ''}${r.trn ? `<div class="sub">TRN ${esc(r.trn)}</div>` : ''}</td>
       <td>${esc(r.country || '—')}<div class="sub">${r.region ? REGION_LABELS[r.region] : 'Region not set'}</div></td>
       <td>${esc(r.currency || '')}</td>
       <td>${esc(r.contact_person || '')}${r.email ? `<div class="sub">${esc(r.email)}</div>` : ''}${r.phone ? `<div class="sub">${esc(r.phone)}</div>` : ''}</td>

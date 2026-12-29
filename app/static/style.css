@@ -1633,3 +1633,4 @@ table.types-table .tt-remind { width: 64px; }
 .zi-wrap thead th { position: sticky; top: 0; background: var(--white); z-index: 1; }
 .zi-off td { color: var(--muted); }
 .zi-card .modal-foot { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
+.zi-logi { color: var(--amber-deep); }

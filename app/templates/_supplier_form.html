@@ -7,7 +7,9 @@
       <h3 class="sf-h">Supplier</h3>
       <div class="form-grid">
         <div class="field"><label>Name</label><input name="name" required placeholder="e.g. Quattrobi"></div>
-        <div class="field"><label>Brands</label><input name="brands" placeholder="e.g. Quattrobi, Prolicht"></div>
+        <div class="field"><label>Type</label><select name="kind">
+          <option value="goods">Product supplier</option><option value="logistics">Logistics (forwarder, courier, cargo)</option></select></div>
+        <div class="field" id="sf-brands"><label>Brands</label><input name="brands" placeholder="e.g. Quattrobi, Prolicht"></div>
         <div class="field"><label>Country</label><input name="country" placeholder="e.g. Italy" list="sf-countries" autocomplete="off"></div>
         <div class="field"><label>Region</label><select name="region">
           <option value="">— set from country</option><option value="europe">Europe</option><option value="local">Local (UAE)</option>
@@ -39,7 +41,7 @@
         </div>
       </div>
       <div class="form-grid"><div class="field span2"><label>Notes</label><textarea name="notes" rows="2"></textarea></div></div>
-      <label class="chk" id="sf-rename" style="display:none;"><input type="checkbox" name="rename_everywhere" checked> Also rename it on its products and orders</label>
+      <label class="chk" id="sf-rename" style="display:none;"><input type="checkbox" name="rename_everywhere" checked> <span>Also rename it on its products and orders</span></label>
       <div class="modal-foot">
         <button type="button" class="btn btn-ghost" onclick="closeSupplierForm()">Cancel</button>
         <button type="submit" class="btn" id="sf-save">Save supplier</button>
@@ -72,7 +74,12 @@ function loadRegionMap() {  // app.js loads after this script, so fetch on first
   }).catch(() => {});
 }
 function setSupplierFormAdmin(admin) { document.getElementById('sf-bank').style.display = admin ? '' : 'none'; }
-function openSupplierForm(s) {
+function syncKind() {
+  const logi = document.getElementById('sf-form').kind.value === 'logistics';
+  document.getElementById('sf-brands').style.display = logi ? 'none' : '';
+  document.querySelector('#sf-rename span').textContent = logi ? 'Also rename it on its shipments and orders' : 'Also rename it on its products and orders';
+}
+function openSupplierForm(s, preset) {
   const f = document.getElementById('sf-form');
   f.reset();
   loadRegionMap();
@@ -82,6 +89,8 @@ function openSupplierForm(s) {
   ['name', 'brands', 'country', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
    'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { if (s && f[k]) f[k].value = s[k] || ''; });
   f.region.value = s ? (s.region || '') : '';
+  f.kind.value = s ? (s.kind || 'goods') : ((preset && preset.kind) || 'goods');
+  syncKind();
   sfRegionTouched = !!(s && s.region && s.region !== regionForCountry(s.country));
   document.getElementById('sf-rename').style.display = 'none';
   document.getElementById('sf-overlay').classList.add('open');
@@ -91,6 +100,7 @@ function closeSupplierForm() { document.getElementById('sf-overlay').classList.r
 document.getElementById('sf-form').country.addEventListener('input', e => {
   if (!sfRegionTouched) document.getElementById('sf-form').region.value = regionForCountry(e.target.value);
 });
+document.getElementById('sf-form').kind.addEventListener('change', syncKind);
 document.getElementById('sf-form').region.addEventListener('change', () => { sfRegionTouched = true; });
 document.getElementById('sf-form').name.addEventListener('input', e => {
   document.getElementById('sf-rename').style.display = sfOldName && e.target.value.trim() !== sfOldName ? '' : 'none';
@@ -98,13 +108,13 @@ document.getElementById('sf-form').name.addEventListener('input', e => {
 document.getElementById('sf-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, body = {};
-  ['name', 'brands', 'country', 'region', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
+  ['name', 'kind', 'brands', 'country', 'region', 'website', 'trn', 'contact_person', 'email', 'phone', 'address', 'currency', 'incoterm',
    'payment_terms', 'lead_time', 'bank_name', 'account_name', 'iban', 'swift', 'notes'].forEach(k => { body[k] = f[k].value; });
   body.rename_everywhere = f.rename_everywhere.checked;
   const btn = document.getElementById('sf-save'); btn.disabled = true;
   try {
     const r = await api(f.id.value ? '/suppliers/' + f.id.value : '/suppliers/', { method: f.id.value ? 'PUT' : 'POST', body: JSON.stringify(body) });
-    closeSupplierForm(); toast('Supplier saved');
+    closeSupplierForm(); toast(r.kind === 'logistics' ? 'Saved: listed on Shipments → Forwarders' : 'Supplier saved');
     if (onSupplierSaved) onSupplierSaved(r);
   } catch (err) { toast(err.message, true); }
   finally { btn.disabled = false; }
