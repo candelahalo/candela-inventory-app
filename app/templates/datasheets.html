@@ -84,7 +84,7 @@ async function loadDatasheets() {
   const brands = [...new Set(allDatasheets.map(d => d.brand).filter(Boolean))].sort();
   const categories = [...new Set(allDatasheets.map(d => d.category).filter(Boolean))].sort();
   document.getElementById('filter-brand').innerHTML = '<option value="">All brands</option>' + brands.map(b => `<option value="${b}">${b}</option>`).join('');
-  document.getElementById('filter-category').innerHTML = '<option value="">All categories</option>' + categories.map(c => `<option value="${c}">${c}</option>`).join('');
+  document.getElementById('filter-category').innerHTML = '<option value="">All categories</option>' + categoryOptionsHtml(categories, '');
   renderDatasheets(allDatasheets);
 }
 

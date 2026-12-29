@@ -195,7 +195,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLight
 document.getElementById('show-add-btn').addEventListener('click', () => {
   // A product added from a category tab starts in that category.
   fillCategorySelect(document.getElementById('p-category'),
-    PRODUCT_CATEGORIES.includes(activeCategory) ? activeCategory : '');
+    PRODUCT_CATEGORIES.includes(activeCategory) ? activeCategory : '', activeDivision);
   document.getElementById('add-panel').style.display = 'block';
   document.getElementById('show-add-btn').style.display = 'none';
   document.getElementById('from-ds-btn').style.display = 'none';
@@ -663,7 +663,8 @@ async function dsRead(file) {
     const f = document.getElementById('product-form');
     f.brand.value = r.brand ? r.brand : f.brand.value;
     if (r.brand && !f.supplier.value && !r.halo) f.supplier.value = r.brand;
-    fillCategorySelect(f.category, PRODUCT_CATEGORIES.includes(r.category) ? r.category : '');
+    fillCategorySelect(f.category, PRODUCT_CATEGORIES.includes(r.category) ? r.category : '',
+      PRODUCT_CATEGORIES.includes(r.category) ? divisionOf(r.category) : activeDivision);
     const labels = { watt: 'Wattage', cct: 'Colour temp.', finish: 'Finish' };
     const so = r.series_options;
     document.getElementById('ds-versions').innerHTML = so ? `<div class="ds-series">
@@ -687,7 +688,7 @@ async function dsRead(file) {
       f.name.value = r.model || '';
       f.sku.value = '';  // made on save: AUTO-BRAND-first words
       f.spec_summary.value = r.description || '';
-      fillCategorySelect(f.category, AUTOMATION_CATEGORIES.includes(r.category) ? r.category : '');
+      fillCategorySelect(f.category, AUTOMATION_CATEGORIES.includes(r.category) ? r.category : '', 'automation');
       const vs = r.versions || [];
       // the model numbers the sheet lists: pick which one this product is (add the others one by one)
       document.getElementById('ds-versions').innerHTML = vs.length > 1

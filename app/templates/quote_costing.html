@@ -186,7 +186,7 @@ function categories() {
 }
 function pickerHtml(r, i) {
   const cat = r._cat || '';
-  const opts = `<option value="">Category…</option>${categories().map(c => `<option value="${esc(c)}"${c === cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+  const opts = `<option value="">Category…</option>${categoryOptionsHtml(categories(), cat)}
     <option value="__custom"${cat === '__custom' ? ' selected' : ''}>Custom item (type a name)</option>`;
   const list = cat && cat !== '__custom' ? (PRODUCTS || []).filter(p => p.category === cat) : [];
   const second = !cat ? '' : cat === '__custom'

@@ -176,7 +176,7 @@ async function loadProduct() {
   const form = document.getElementById('product-form');
   form.sku.value = product.sku;
   form.name.value = product.name;
-  fillCategorySelect(form.category, product.category);
+  fillCategorySelect(form.category, product.category, product.category && PRODUCT_CATEGORIES.includes(product.category) ? divisionOf(product.category) : null);
   form.brand.value = product.brand || '';
   form.supplier.value = product.supplier || '';
   form.unit.value = product.unit || 'pcs';

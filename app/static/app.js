@@ -169,14 +169,24 @@ function escHtml(s) {
 
 // Fills a <select> with the category list. Something still carrying an older
 // category keeps it (marked "old category") until someone picks a new one.
-function fillCategorySelect(select, current) {
+// division: 'lighting' / 'automation' lists only that one; otherwise both, in separate groups (never mixed)
+function fillCategorySelect(select, current, division) {
   const opts = ['<option value="">Choose a category</option>'];
   if (current && !PRODUCT_CATEGORIES.includes(current)) {
     opts.push(`<option value="${escHtml(current)}">${escHtml(current)} (old category)</option>`);
   }
-  PRODUCT_CATEGORIES.forEach(c => opts.push(`<option value="${c}">${c}</option>`));
+  opts.push(categoryOptionsHtml(PRODUCT_CATEGORIES, '', division));
   select.innerHTML = opts.join('');
   select.value = current || '';
+}
+// <option>s for a list of categories: Lighting and Automation in their own groups
+function categoryOptionsHtml(list, selected, division) {
+  const opt = c => `<option value="${escHtml(c)}"${c === selected ? ' selected' : ''}>${escHtml(c)}</option>`;
+  const light = list.filter(c => divisionOf(c) === 'lighting'), auto = list.filter(c => divisionOf(c) === 'automation');
+  if (division === 'lighting') return light.map(opt).join('');
+  if (division === 'automation') return auto.map(opt).join('');
+  if (!light.length || !auto.length) return list.map(opt).join('');
+  return `<optgroup label="Lighting">${light.map(opt).join('')}</optgroup><optgroup label="Automation">${auto.map(opt).join('')}</optgroup>`;
 }
 
 function formToJSON(form) {

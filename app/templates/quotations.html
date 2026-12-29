@@ -261,7 +261,7 @@ function inQuoteCats(c) { return quoteCats().includes(c || ''); }
 function lineCatOptions(cat) {
   const list = quoteCats().slice();
   if (cat && cat !== '__other' && !list.includes(cat)) list.push(cat);  // a line already in another category keeps it
-  return `<option value="">Choose category…</option>` + list.map(c => `<option${c === cat ? ' selected' : ''}>${c}</option>`).join('')
+  return `<option value="">Choose category…</option>` + categoryOptionsHtml(list, cat)
     + `<option value="__other"${cat === '__other' ? ' selected' : ''}>Other</option>`;
 }
 // When the division changes: the chips and every line's category list follow
