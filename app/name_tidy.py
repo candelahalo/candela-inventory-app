@@ -38,8 +38,9 @@ VERSION = {"TRIMLESS": "TRIMLESS", "TRIM-LESS": "TRIMLESS", "INVISIBLE": "TRIMLE
 
 
 def _family(words, series):
-    if series:  # a series named with its version (KOR TRIMLESS): the family is KOR
-        return " ".join(w for w in series.upper().split() if w not in VERSION)
+    if series:  # KOR TRIMLESS, KRILL ADJUSTABLE: the family is the first word; the rest stays in the name after the size
+        sw = series.upper().split()
+        return "I LINE" if sw[:2] == ["I", "LINE"] else sw[0]
     if len(words) > 1 and words[0] == "I" and words[1] == "LINE":
         return "I LINE"
     return words[0] if words else ""
