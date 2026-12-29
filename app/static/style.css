@@ -1709,3 +1709,10 @@ body.q-editing #add-panel .editor-head .status-bar { margin-left: auto; }
 .qp-menu-t { font-weight: 600; }
 .qp-menu label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 .qp-menu-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.qp-tile { flex-direction: column; }
+.qp-edit { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--line); border-top: none; border-radius: 0 0 8px 8px; background: var(--paper); }
+.qp-editing .qp-tile > .qp-card { border-radius: 8px 8px 0 0; cursor: default; }
+.qp-edit-cat { font-size: 12.5px; padding: 4px 6px; }
+.qp-edit-toggle { margin-left: auto; }
+.qp-editing .qp-grid { max-height: 460px; }
+.qp-edit .qp-edit-del { margin-left: 0; }

@@ -348,7 +348,9 @@ function renderPicker() {
   const chips = document.getElementById('qp-chips');
   if (!chips) return;
   const used = quoteCats().filter(c => productsCache.some(p => p.category === c));
-  chips.innerHTML = ['', ...used].map(c => `<button type="button" class="qp-chip${c === pickerCat ? ' on' : ''}" data-cat="${escHtml(c)}">${c || 'All'}</button>`).join('');
+  chips.innerHTML = ['', ...used].map(c => `<button type="button" class="qp-chip${c === pickerCat ? ' on' : ''}" data-cat="${escHtml(c)}">${c || 'All'}</button>`).join('')
+    + (isAdmin ? `<button type="button" class="btn btn-sm ${qpEdit ? '' : 'btn-ghost '}qp-edit-toggle" onclick="toggleQpEdit()">${qpEdit ? 'Done' : '✎ Edit products'}</button>` : '');
+  document.getElementById('qp').classList.toggle('qp-editing', qpEdit);
   const typed = document.getElementById('qp-search').value.trim();
   const grid = document.getElementById('qp-grid');
   if (!typed && !pickerCat) { grid.innerHTML = '<div class="qp-hint">Type a few letters or pick a category to see products.</div>'; return; }
@@ -361,7 +363,8 @@ function renderPicker() {
       ${p.image_path ? `<img src="${p.image_path}" alt="">` : '<span class="qp-noimg"></span>'}
       <span class="qp-name">${title}</span>
       <span class="qp-meta">${escHtml(p.brand || '')} · AED ${price}</span></button>
-      ${isAdmin ? `<button type="button" class="qp-more" data-id="${p.id}" title="Change category or remove">⋯</button>` : ''}</div>`;
+      ${qpEdit ? `<div class="qp-edit"><select class="qp-edit-cat" data-id="${p.id}" title="Move to another category"><option value="">No category</option>${categoryOptionsHtml(PRODUCT_CATEGORIES, p.category || '', null)}</select>
+        <button type="button" class="btn btn-sm btn-danger-solid qp-edit-del" data-id="${p.id}">Delete</button></div>` : ''}</div>`;
   }).join('') + (list.length > 40 ? `<div class="qp-hint">${list.length - 40} more — type more letters to narrow down.</div>` : '')
     + (!list.length ? '<div class="qp-hint">No product matches. Use “+ Add line by hand” for something not in the list.</div>' : '');
 }
@@ -378,6 +381,38 @@ document.getElementById('qp-chips').addEventListener('click', e => {
   pickerCat = b.dataset.cat;
   renderPicker();
 });
+// ✎ Edit products: each product shows its category (change = moved) and Delete
+let qpEdit = false;
+function toggleQpEdit() { qpEdit = !qpEdit; renderPicker(); }
+async function qpMove(id, cat) {
+  const p = productsCache.find(x => x.id === id); if (!p) return;
+  const fam = seriesOf(p), label = p.series || p.name;
+  try {
+    for (const x of fam) await api(`/products/${x.id}/category?category=${encodeURIComponent(cat)}`, { method: 'PUT' });
+    fam.forEach(x => { x.category = cat || null; });
+    toast(`${label} moved to ${cat || 'no category'}`); renderPicker();
+  } catch (err) { toast(err.message, true); renderPicker(); }
+}
+async function qpDelete(id) {
+  const p = productsCache.find(x => x.id === id); if (!p) return;
+  const fam = seriesOf(p), ids = fam.map(x => x.id);
+  const label = p.series ? `${p.series} (${fam.map(x => x.variant || x.name).join(', ')})` : p.name;
+  let im = {};
+  try { im = await api('/products/bulk-delete/check', { method: 'POST', body: JSON.stringify({ ids }) }); } catch (err) { toast(err.message, true); return; }
+  const used = [im.quotation_lines ? `${im.quotation_lines} quote line${im.quotation_lines === 1 ? '' : 's'} (keep their text)` : '',
+    im.order_lines ? `${im.order_lines} order line${im.order_lines === 1 ? '' : 's'} (keep their text)` : '',
+    im.stock_movements ? `${im.stock_movements} stock record${im.stock_movements === 1 ? '' : 's'} (deleted)` : ''].filter(Boolean);
+  if (!confirm(`Delete ${label}?${used.length ? '\nUsed on: ' + used.join(', ') : ''}`)) return;
+  try {
+    await api('/products/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) });
+    productsCache = productsCache.filter(x => !ids.includes(x.id));
+    toast(`${label} deleted`); renderPicker();
+  } catch (err) { toast(err.message, true); }
+}
+document.getElementById('qp-grid').addEventListener('change', e => {
+  if (e.target.classList.contains('qp-edit-cat')) qpMove(+e.target.dataset.id, e.target.value);
+});
+
 // ⋯ on a product: move it to another category, or remove it from the products (admin)
 function closeQpMenu() { document.querySelectorAll('.qp-menu').forEach(m => m.remove()); }
 function openQpMenu(btn) {
@@ -426,8 +461,12 @@ document.addEventListener('click', e => { if (!e.target.closest('.qp-menu') && !
 document.getElementById('qp-grid').addEventListener('scroll', closeQpMenu);
 window.addEventListener('scroll', closeQpMenu, { passive: true });
 document.getElementById('qp-grid').addEventListener('click', e => {
+  const del = e.target.closest('.qp-edit-del');
+  if (del) { qpDelete(+del.dataset.id); return; }
+  if (e.target.closest('.qp-edit')) return;
   const more = e.target.closest('.qp-more');
   if (more) { e.stopPropagation(); openQpMenu(more); return; }
+  if (qpEdit) return;  // editing: a click doesn't add the product to the quote
   const card = e.target.closest('.qp-card');
   if (!card) return;
   addProductLine(parseInt(card.dataset.id));
