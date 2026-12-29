@@ -410,11 +410,11 @@ def _category_fix(d, ln):
     typ = re.search(r"type\s*:\s*([^\n]+)", spec)
     typ = typ.group(1) if typ else ""
     if ln["unit"] == "m" or re.search(r"w\s*/\s*m|strip|\bline\b", name + " " + typ):
-        return "Strip Light"
+        return "LED Flex"
     if "track" in typ:
-        return "48V Track Light" if "48v" in spec else "230V Track Light"
+        return "Low Voltage Track" if "48v" in spec else "230V Track Light"
     if "semi" in typ and "recess" in typ:
-        return "Semi Recessed Light"
+        return "Semi Recessed"
     if "recess" in typ or "downlight" in typ:
         return "Downlight"
     if "spot" in typ:

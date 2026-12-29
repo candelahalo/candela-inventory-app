@@ -3,9 +3,10 @@ step with PRODUCT_CATEGORIES in app/static/app.js)."""
 import re
 
 PRODUCT_CATEGORIES = [
-    "Spotlight", "Downlight", "Recessed Invisible", "Recessed Visible", "Suspended", "230V Track Light", "48V Track Light", "Surface Mounted",
-    "Custom Light", "Semi Recessed Light", "Strip Light", "Neon Light", "Drivers", "Accessories",
-    "Track Accessories", "BOH",
+    # as on halolights.uk
+    "Recessed Invisible", "Recessed Visible", "Semi Recessed", "Low Voltage Track", "Suspended", "LED Flex", "Surface Mounted", "Accessories",
+    # ours as well
+    "Spotlight", "Downlight", "230V Track Light", "Custom Light", "Neon Light", "Drivers", "Track Accessories", "BOH",
     # Automation
     "Lighting Control", "Keypads & Switches", "Curtains & Blinds", "CCTV",
     "Wi-Fi & Network", "Background Music", "AC Controls", "Sensors", "Intercom", "Automation Accessories", "Testing & Commissioning",
@@ -17,12 +18,13 @@ AUTOMATION_CATEGORIES = ["Lighting Control", "Keypads & Switches", "Curtains & B
 # Earlier category / type names and where they belong now
 _OLD_TYPE = {
     "spotlight": "Spotlight", "downlight": "Downlight", "track light": "230V Track Light",
-    "low voltage track": "48V Track Light", "strip light": "Strip Light", "neon": "Neon Light",
+    "low voltage track": "Low Voltage Track", "strip light": "LED Flex", "neon": "Neon Light",
     "accessories": "Accessories",
 }
 _OLD_CATEGORY = {
-    "semi recessed": "Semi Recessed Light", "low voltage track": "48V Track Light",
-    "led flex": "Strip Light", "surface mounted": "Surface Mounted", "accessories": "Accessories",
+    "semi recessed light": "Semi Recessed", "48v track light": "Low Voltage Track", "strip light": "LED Flex",
+    "semi recessed": "Semi Recessed", "low voltage track": "Low Voltage Track",
+    "led flex": "LED Flex", "surface mounted": "Surface Mounted", "accessories": "Accessories",
 }
 
 CCTV_RE = r"cctv|camera|\bnvr\b|\bdvr\b|video recorder|surveillance|\bhdd\b|hard dis[ck]"
@@ -75,13 +77,13 @@ def classify(text):
     if "neon" in t:
         return "Neon Light"
     if re.search(r"strip|led flex|\btape\b", t):
-        return "Strip Light"
+        return "LED Flex"
     if re.search(r"48 ?v|low voltage track|magnetic", t):
-        return "48V Track Light"
+        return "Low Voltage Track"
     if "track" in t:
         return "230V Track Light"
     if re.search(r"semi[ -]?recessed", t):
-        return "Semi Recessed Light"
+        return "Semi Recessed"
     if re.search(r"linear|profile|w/m\b", t):
         return "Custom Light"
     if re.search(r"downlight|panel", t):

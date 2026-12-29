@@ -14,15 +14,15 @@ import re
 HALO_FAMILIES = {
     "Recessed Invisible": ["VOID", "MINUS", "ZERO", "SOLE", "ATOLLA", "KIARA", "KRILL"],
     "Recessed Visible": ["ARCH", "DOT", "EYENIC", "ORBIX", "VIORA", "LUMO", "EDGE"],
-    "Semi Recessed Light": ["RIZ", "SOLIX", "IBALL", "URI", "RUHA"],
-    "48V Track Light": ["TERRA"],
+    "Semi Recessed": ["RIZ", "SOLIX", "IBALL", "URI", "RUHA"],
+    "Low Voltage Track": ["TERRA"],
     "Suspended": ["DROP", "HOPE"],
-    "Strip Light": ["ILUX", "I LINE"],
+    "LED Flex": ["ILUX", "I LINE"],
     "Surface Mounted": ["VOX", "ATOM"],
 }
 HALO_CATEGORY = {f: c for c, fams in HALO_FAMILIES.items() for f in fams}
-LIGHTS = {"Spotlight", "Downlight", "Recessed Invisible", "Recessed Visible", "Semi Recessed Light", "Surface Mounted",
-          "Suspended", "230V Track Light", "48V Track Light", "Custom Light", "Strip Light", "Neon Light", ""}
+LIGHTS = {"Spotlight", "Downlight", "Recessed Invisible", "Recessed Visible", "Semi Recessed", "Surface Mounted",
+          "Suspended", "230V Track Light", "Low Voltage Track", "Custom Light", "LED Flex", "Neon Light", ""}
 SIZES = {"XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"}
 FINISHES = r"WHITE|BLACK|GREY|GRAY|SILVER|GOLD|BRONZE|BRASS|CHAMPAGNE|ANTHRACITE|WH|BK"
 DROP = [

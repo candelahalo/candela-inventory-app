@@ -417,7 +417,7 @@ def read(data: bytes, filename: str = "") -> dict:
         category = (classify(type_value) or classify(model) or classify(subtitle)
                     or classify(body) or "")
         # The track itself (rail / profile), not a light on it: filed with the track parts
-        if category in ("230V Track Light", "48V Track Light") and \
+        if category in ("230V Track Light", "Low Voltage Track") and \
                 re.search(r"(electri\w*|conductor|power)\s+track\b|track\s+(profile|rail)", text[:1500], re.I) and \
                 not re.search(r"projector|spot|luminaire with|led light", text[:1500], re.I):
             category = "Track Accessories"

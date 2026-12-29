@@ -385,8 +385,8 @@ function addProductLine(productId) {
 }
 
 // Type codes by category: SP1, SP2 … DL1 …; the same product (or series) keeps its code
-const TYPE_PREFIX = { 'Spotlight': 'SP', 'Downlight': 'DL', 'Recessed Invisible': 'DL', 'Recessed Visible': 'DL', 'Suspended': 'PL', '230V Track Light': 'TL', '48V Track Light': 'MT',
-  'Surface Mounted': 'SM', 'Custom Light': 'LL', 'Semi Recessed Light': 'SR', 'Strip Light': 'ST',
+const TYPE_PREFIX = { 'Spotlight': 'SP', 'Downlight': 'DL', 'Recessed Invisible': 'RI', 'Recessed Visible': 'RV', 'Suspended': 'PL', '230V Track Light': 'TL', 'Low Voltage Track': 'LV',
+  'Surface Mounted': 'SM', 'Custom Light': 'LL', 'Semi Recessed': 'SR', 'LED Flex': 'LF',
   'Neon Light': 'NL', 'Drivers': 'DR', 'Accessories': 'AC', 'Track Accessories': 'TA', 'BOH': 'BOH',
   'Lighting Control': 'LC', 'Keypads & Switches': 'KP', 'Curtains & Blinds': 'CB', 'CCTV': 'CC', 'Wi-Fi & Network': 'WN', 'Background Music': 'BM', 'AC Controls': 'ACC', 'Sensors': 'SN', 'Intercom': 'IC', 'Automation Accessories': 'AA', 'Testing & Commissioning': 'TC' };
 function nextTypeCode(p, ownBlock) {
@@ -1579,7 +1579,8 @@ document.getElementById('ad-apply').addEventListener('click', async () => {
 // Columns are the quote's product lines (lights and front-end devices by
 // default). Each column's total over all rooms becomes that line's quantity.
 const MX_DEFAULT_CATS = ['Keypads & Switches', 'Curtains & Blinds', 'CCTV', 'Wi-Fi & Network', 'Background Music', 'AC Controls', 'Sensors', 'Intercom',
-  'Spotlight', 'Downlight', '230V Track Light', '48V Track Light', 'Surface Mounted', 'Custom Light', 'Semi Recessed Light', 'Strip Light', 'Neon Light'];
+  'Recessed Invisible', 'Recessed Visible', 'Semi Recessed', 'Low Voltage Track', 'Suspended', 'LED Flex', 'Surface Mounted',
+  'Spotlight', 'Downlight', '230V Track Light', 'Custom Light', 'Neon Light'];
 const MX_FLOOR_ORDER = ['BASEMENT', 'LOWER GROUND', 'GROUND', 'MEZZANINE', 'FIRST', 'SECOND', 'THIRD', 'FOURTH', 'FIFTH', 'PENTHOUSE', 'ROOF', 'TERRACE'];
 // Back-end items counted per floor (one number for the floor, not per room)
 const MX_FLOOR_CATS = ['Lighting Control'];

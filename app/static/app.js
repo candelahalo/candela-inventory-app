@@ -113,9 +113,10 @@ async function shrinkImageForUpload(file) {
 // One list for products, stock and datasheets, so the spelling stays
 // consistent everywhere (keep in step with app/categories.py).
 const PRODUCT_CATEGORIES = [
-  'Spotlight', 'Downlight', 'Recessed Invisible', 'Recessed Visible', 'Suspended', '230V Track Light', '48V Track Light', 'Surface Mounted',
-  'Custom Light', 'Semi Recessed Light', 'Strip Light', 'Neon Light', 'Drivers', 'Accessories',
-  'Track Accessories', 'BOH',
+  // as on halolights.uk
+  'Recessed Invisible', 'Recessed Visible', 'Semi Recessed', 'Low Voltage Track', 'Suspended', 'LED Flex', 'Surface Mounted', 'Accessories',
+  // ours as well
+  'Spotlight', 'Downlight', '230V Track Light', 'Custom Light', 'Neon Light', 'Drivers', 'Track Accessories', 'BOH',
   // Automation
   'Lighting Control', 'Keypads & Switches', 'Curtains & Blinds', 'CCTV',
   'Wi-Fi & Network', 'Background Music', 'AC Controls', 'Sensors', 'Intercom', 'Automation Accessories', 'Testing & Commissioning',
