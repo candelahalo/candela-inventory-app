@@ -112,18 +112,18 @@ async function shrinkImageForUpload(file) {
 // ---------- Product categories ----------
 // One list for products, stock and datasheets, so the spelling stays
 // consistent everywhere (keep in step with app/categories.py).
-const PRODUCT_CATEGORIES = [
-  // as on halolights.uk
+// The current list comes with the page (Settings → Product categories edits it);
+// these are the defaults if it doesn't.
+const PRODUCT_CATEGORIES = (window.CATS || []).map(c => c.name).length ? window.CATS.map(c => c.name) : [
   'Recessed Invisible', 'Recessed Visible', 'Semi Recessed', 'Low Voltage Track', 'Suspended', 'LED Flex', 'Surface Mounted', 'Accessories',
-  // ours as well
   'Spotlight', 'Downlight', '230V Track Light', 'Custom Light', 'Neon Light', 'Drivers', 'Track Accessories', 'BOH',
-  // Automation
   'Lighting Control', 'Keypads & Switches', 'Curtains & Blinds', 'CCTV',
   'Wi-Fi & Network', 'Background Music', 'AC Controls', 'Sensors', 'Intercom', 'Automation Accessories', 'Testing & Commissioning',
 ];
-const AUTOMATION_CATEGORIES = ['Lighting Control', 'Keypads & Switches', 'Curtains & Blinds', 'CCTV', 'Wi-Fi & Network',
-  'Background Music',
-  'AC Controls', 'Sensors', 'Intercom', 'Automation Accessories', 'Testing & Commissioning'];
+const AUTOMATION_CATEGORIES = (window.CATS || []).length ? window.CATS.filter(c => c.division === 'automation').map(c => c.name)
+  : ['Lighting Control', 'Keypads & Switches', 'Curtains & Blinds', 'CCTV', 'Wi-Fi & Network', 'Background Music',
+     'AC Controls', 'Sensors', 'Intercom', 'Automation Accessories', 'Testing & Commissioning'];
+const CATEGORY_CODES = Object.fromEntries((window.CATS || []).map(c => [c.name, c.code]));
 // Lighting or Automation: products / stock show one at a time (no category counts as Lighting)
 const divisionOf = cat => AUTOMATION_CATEGORIES.includes(cat || '') ? 'automation' : 'lighting';
 const categoriesOf = division => PRODUCT_CATEGORIES.filter(c => divisionOf(c) === division);

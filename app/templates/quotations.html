@@ -389,6 +389,7 @@ const TYPE_PREFIX = { 'Spotlight': 'SP', 'Downlight': 'DL', 'Recessed Invisible'
   'Surface Mounted': 'SM', 'Custom Light': 'LL', 'Semi Recessed': 'SR', 'LED Flex': 'LF',
   'Neon Light': 'NL', 'Drivers': 'DR', 'Accessories': 'AC', 'Track Accessories': 'TA', 'BOH': 'BOH',
   'Lighting Control': 'LC', 'Keypads & Switches': 'KP', 'Curtains & Blinds': 'CB', 'CCTV': 'CC', 'Wi-Fi & Network': 'WN', 'Background Music': 'BM', 'AC Controls': 'ACC', 'Sensors': 'SN', 'Intercom': 'IC', 'Automation Accessories': 'AA', 'Testing & Commissioning': 'TC' };
+Object.assign(TYPE_PREFIX, Object.fromEntries(Object.entries(CATEGORY_CODES).filter(([, c]) => c)));  // codes set in Settings
 function nextTypeCode(p, ownBlock) {
   if (!p) return '';
   const blocks = [...document.querySelectorAll('#line-items .line-item-block')].filter(b => b !== ownBlock);

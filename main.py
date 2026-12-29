@@ -4,7 +4,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.routers import (products, stock, customers, quotations, projects,
                          datasheets, activity, auth_router, backup,
-                         reports_router, ui, orders, rates, documents, shipments, costing, importer, quote_costing, suppliers)
+                         reports_router, ui, orders, rates, documents, shipments, costing, importer, quote_costing, suppliers,
+                         categories_router)
 
 app = FastAPI(title="Candela Inventory, Stock & Project Tracker", version="0.4.0")
 
@@ -18,6 +19,21 @@ app.add_middleware(
 )
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+
+@app.middleware("http")
+async def current_categories(request, call_next):
+    """Product categories are edited in Settings: keep this process's copy current."""
+    from app import categories
+    from app.database import SessionLocal
+    db = SessionLocal()
+    try:
+        categories.refresh(db)
+    except Exception:  # noqa: BLE001 - keep serving with the last list
+        pass
+    finally:
+        db.close()
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -48,6 +64,7 @@ app.include_router(shipments.router)
 app.include_router(costing.router)
 app.include_router(quote_costing.router)
 app.include_router(suppliers.router)
+app.include_router(categories_router.router)
 app.include_router(importer.router)
 app.include_router(rates.router)
 app.include_router(datasheets.public_router)

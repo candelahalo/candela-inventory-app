@@ -81,6 +81,20 @@
   </form>
 </div>
 
+<div class="panel" id="cat-card" style="display:none;">
+  <h2>Product categories</h2>
+  <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px; max-width:820px;">
+    Add, rename, reorder or remove categories. A renamed category takes its products with it. A category with products can only go once you pick
+    where its products move. <b>Code</b> is the quote type code (RI1, RI2…). Admin only.
+  </p>
+  <div class="cat-wrap"><table class="imp-table cat-table"><thead><tr><th></th><th>Category</th><th>Lighting / Automation</th><th>Code</th><th class="num">Products</th><th></th></tr></thead>
+    <tbody id="cat-body"></tbody></table></div>
+  <div class="form-actions">
+    <button class="btn btn-ghost" type="button" onclick="addCat()">+ Add category</button>
+    <button class="btn" type="button" id="cat-save" onclick="saveCats()">Save categories</button>
+  </div>
+</div>
+
 <div class="panel" id="co-card" style="display:none;">
   <h2>Company details for quotations</h2>
   <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px; max-width:760px;">
@@ -435,6 +449,52 @@ document.getElementById('ai-remove').addEventListener('click', async () => {
   catch (err) { toast(err.message, true); }
 });
 
+// ---- Product categories ----
+let cats = [], catsRemoved = [];
+async function loadCats() { cats = (await api('/categories/')).map(c => ({ ...c, old_name: c.name })); catsRemoved = []; renderCats(); }
+function renderCats() {
+  const others = i => cats.filter((_, j) => j !== i && cats[j].name.trim());
+  document.getElementById('cat-body').innerHTML = cats.map((c, i) => `<tr class="${c._remove ? 'cat-gone' : ''}">
+    <td class="cat-move"><button type="button" class="btn btn-ghost btn-sm" onclick="moveCat(${i},-1)" ${i ? '' : 'disabled'} title="Up">↑</button><button type="button" class="btn btn-ghost btn-sm" onclick="moveCat(${i},1)" ${i < cats.length - 1 ? '' : 'disabled'} title="Down">↓</button></td>
+    <td><input class="cat-name" data-i="${i}" value="${escHtml(c.name)}" ${c._remove ? 'disabled' : ''}>${c.old_name && c.name !== c.old_name ? `<div class="sub">was ${escHtml(c.old_name)}${c.products ? ` · its ${c.products} product${c.products === 1 ? '' : 's'} follow` : ''}</div>` : ''}</td>
+    <td><select class="cat-div" data-i="${i}" ${c._remove ? 'disabled' : ''}><option value="lighting"${c.division === 'lighting' ? ' selected' : ''}>Lighting</option><option value="automation"${c.division === 'automation' ? ' selected' : ''}>Automation</option></select></td>
+    <td><input class="cat-code mono" data-i="${i}" value="${escHtml(c.code || '')}" maxlength="4" ${c._remove ? 'disabled' : ''}></td>
+    <td class="num">${c.products || '—'}</td>
+    <td>${c._remove ? `${c.products ? `<label class="sub">move ${c.products} to <select class="cat-to" data-i="${i}"><option value="">choose…</option>${others(i).filter(o => !o._remove).map(o => `<option${o.name === c._moveTo ? ' selected' : ''}>${escHtml(o.name)}</option>`).join('')}</select></label>` : '<span class="sub">removed on save</span>'}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="undoCat(${i})">Undo</button>`
+      : `<button type="button" class="btn btn-ghost btn-sm btn-danger" onclick="removeCat(${i})">Remove</button>`}</td></tr>`).join('');
+}
+function moveCat(i, d) { const j = i + d; [cats[i], cats[j]] = [cats[j], cats[i]]; renderCats(); }
+function addCat() { cats.push({ name: '', old_name: null, division: 'lighting', code: '', products: 0 }); renderCats();
+  const inputs = document.querySelectorAll('.cat-name'); inputs[inputs.length - 1].focus(); }
+function removeCat(i) { if (!cats[i].old_name) { cats.splice(i, 1); } else cats[i]._remove = true; renderCats(); }
+function undoCat(i) { delete cats[i]._remove; delete cats[i]._moveTo; renderCats(); }
+document.getElementById('cat-body').addEventListener('input', e => {
+  const i = +e.target.dataset.i, c = cats[i];
+  if (e.target.classList.contains('cat-name')) c.name = e.target.value;
+  if (e.target.classList.contains('cat-code')) c.code = e.target.value.toUpperCase();
+});
+document.getElementById('cat-body').addEventListener('change', e => {
+  const i = +e.target.dataset.i, c = cats[i];
+  if (e.target.classList.contains('cat-div')) c.division = e.target.value;
+  if (e.target.classList.contains('cat-to')) c._moveTo = e.target.value;
+});
+async function saveCats() {
+  const keep = cats.filter(c => !c._remove && c.name.trim());
+  const removed = cats.filter(c => c._remove).map(c => ({ name: c.old_name, move_to: c._moveTo || null }));
+  const need = cats.find(c => c._remove && c.products && !c._moveTo);
+  if (need) { toast(`Choose where the ${need.products} products of ${need.old_name} go`, true); return; }
+  const renames = keep.filter(c => c.old_name && c.name.trim() !== c.old_name);
+  const msg = [renames.length ? `rename ${renames.length}` : '', removed.length ? `remove ${removed.length}` : ''].filter(Boolean).join(' and ');
+  if (msg && !confirm(`Save categories: ${msg}? Products move with them.`)) return;
+  try {
+    const r = await api('/categories/', { method: 'PUT', body: JSON.stringify({ removed,
+      items: keep.map(c => ({ name: c.name.trim(), old_name: c.old_name, division: c.division, code: c.code || '' })) }) });
+    cats = r.map(c => ({ ...c, old_name: c.name })); renderCats();
+    toast('Categories saved. Reload other open pages to see them.');
+  } catch (err) { toast(err.message, true); }
+}
+
 (async () => {
   me = await api('/auth/me');
   if (me.is_admin) {
@@ -442,6 +502,8 @@ document.getElementById('ai-remove').addEventListener('click', async () => {
     document.getElementById('import-card').style.display = '';
     document.getElementById('ai-card').style.display = '';
     document.getElementById('co-card').style.display = '';
+    document.getElementById('cat-card').style.display = '';
+    loadCats();
     loadCo();
     loadAi();
     await loadUsers();

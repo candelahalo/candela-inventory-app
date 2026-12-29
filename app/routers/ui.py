@@ -7,6 +7,8 @@ from app import models
 
 router = APIRouter(tags=["UI"])
 templates = Jinja2Templates(directory="app/templates")
+from app import categories as _categories  # noqa: E402
+templates.env.globals["category_config"] = _categories.config  # the current list, for app.js
 
 
 @router.get("/")

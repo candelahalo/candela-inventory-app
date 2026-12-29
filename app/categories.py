@@ -2,18 +2,65 @@
 step with PRODUCT_CATEGORIES in app/static/app.js)."""
 import re
 
-PRODUCT_CATEGORIES = [
+# The defaults; Settings → Product categories can add, rename, reorder and remove them.
+# The lists below are changed in place when that is saved, so every module that
+# imported them sees the current ones.
+DEFAULTS = [
     # as on halolights.uk
-    "Recessed Invisible", "Recessed Visible", "Semi Recessed", "Low Voltage Track", "Suspended", "LED Flex", "Surface Mounted", "Accessories",
+    ("Recessed Invisible", "lighting", "RI"), ("Recessed Visible", "lighting", "RV"), ("Semi Recessed", "lighting", "SR"),
+    ("Low Voltage Track", "lighting", "LV"), ("Suspended", "lighting", "PL"), ("LED Flex", "lighting", "LF"),
+    ("Surface Mounted", "lighting", "SM"), ("Accessories", "lighting", "AC"),
     # ours as well
-    "Spotlight", "Downlight", "230V Track Light", "Custom Light", "Neon Light", "Drivers", "Track Accessories", "BOH",
+    ("Spotlight", "lighting", "SP"), ("Downlight", "lighting", "DL"), ("230V Track Light", "lighting", "TL"),
+    ("Custom Light", "lighting", "LL"), ("Neon Light", "lighting", "NL"), ("Drivers", "lighting", "DR"),
+    ("Track Accessories", "lighting", "TA"), ("BOH", "lighting", "BOH"),
     # Automation
-    "Lighting Control", "Keypads & Switches", "Curtains & Blinds", "CCTV",
-    "Wi-Fi & Network", "Background Music", "AC Controls", "Sensors", "Intercom", "Automation Accessories", "Testing & Commissioning",
+    ("Lighting Control", "automation", "LC"), ("Keypads & Switches", "automation", "KP"), ("Curtains & Blinds", "automation", "CB"),
+    ("CCTV", "automation", "CC"), ("Wi-Fi & Network", "automation", "WN"), ("Background Music", "automation", "BM"),
+    ("AC Controls", "automation", "ACC"), ("Sensors", "automation", "SN"), ("Intercom", "automation", "IC"),
+    ("Automation Accessories", "automation", "AA"), ("Testing & Commissioning", "automation", "TC"),
 ]
-AUTOMATION_CATEGORIES = ["Lighting Control", "Keypads & Switches", "Curtains & Blinds", "CCTV", "Wi-Fi & Network",
-                         "Background Music",
-                         "AC Controls", "Sensors", "Intercom", "Automation Accessories", "Testing & Commissioning"]
+SETTING_KEY = "product_categories"
+PRODUCT_CATEGORIES = [n for n, _, _ in DEFAULTS]
+AUTOMATION_CATEGORIES = [n for n, d, _ in DEFAULTS if d == "automation"]
+TYPE_PREFIX = {n: c for n, _, c in DEFAULTS}
+_loaded = {"at": 0.0, "stamp": None}
+
+
+def config():
+    """The current list, for pages: [{name, division, code}]."""
+    return [{"name": n, "division": "automation" if n in AUTOMATION_CATEGORIES else "lighting", "code": TYPE_PREFIX.get(n, "")}
+            for n in PRODUCT_CATEGORIES]
+
+
+def _apply(items):
+    PRODUCT_CATEGORIES[:] = [i["name"] for i in items]
+    AUTOMATION_CATEGORIES[:] = [i["name"] for i in items if i["division"] == "automation"]
+    TYPE_PREFIX.clear()
+    TYPE_PREFIX.update({i["name"]: i.get("code") or "" for i in items})
+
+
+def refresh(db, force=False):
+    """Reads the saved list (at most every 10 s per server process, or now when force)."""
+    import json
+    import time
+    from app import models
+    if not force and time.time() - _loaded["at"] < 10:
+        return
+    _loaded["at"] = time.time()
+    row = db.get(models.AppSetting, SETTING_KEY)
+    stamp = (row.updated_at, len(row.value or "")) if row else None
+    if stamp == _loaded["stamp"] and not force:
+        return
+    _loaded["stamp"] = stamp
+    items = None
+    if row and row.value:
+        try:
+            items = [i for i in json.loads(row.value) if i.get("name")]
+        except (ValueError, TypeError, AttributeError):
+            items = None
+    _apply(items or [{"name": n, "division": d, "code": c} for n, d, c in DEFAULTS])
+
 
 # Earlier category / type names and where they belong now
 _OLD_TYPE = {

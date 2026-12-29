@@ -1659,3 +1659,12 @@ table.types-table .tt-remind { width: 64px; }
 .tn-merge { color: var(--amber-deep); margin-top: 2px; }
 .tn-dupnote { color: var(--amber-deep); }
 .tn-merging .tn-name, .tn-merging .tn-sku, .tn-merging .tn-cat { opacity: .35; pointer-events: none; }
+/* Settings: product categories */
+.cat-wrap { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; }
+.cat-table thead th { position: sticky; top: 0; background: var(--white); z-index: 1; }
+.cat-table .cat-name { min-width: 220px; }
+.cat-table .cat-code { width: 70px; }
+.cat-move { white-space: nowrap; }
+.cat-move .btn { padding: 2px 7px; }
+.cat-gone td { background: #FDF0EE; }
+.cat-gone .cat-name { text-decoration: line-through; }
