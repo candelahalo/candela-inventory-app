@@ -528,11 +528,12 @@ function lineProduct(block) {
 const isRal = v => /^RAL\d+$/i.test(v || '');
 function choiceFor(g, v) { return g.choices.find(c => c.code === v) || (isRal(v) ? g.choices.find(c => c.code === 'RAL') : null); }
 function choiceLabel(c, v) { return c.code === 'RAL' && isRal(v) ? 'RAL ' + v.slice(3) : c.label; }
-// Several beam angles or colour temperatures in the spec ("22° / 36° / 45°", "3000K / 4000K")
+// Several finishes, colour temperatures or beam angles in the spec ("White / Black", "3000K / 4000K", "22° / 36°")
 // become a choice on the line: only the chosen one goes on the quote
 const SPEC_CHOICES = [
-  { key: 'cct', label: 'CCT', re: /^\s*(cct|colou?r temp[^:]*)\s*:/i },
-  { key: 'beam', label: 'Beam', re: /^\s*beam[^:]*:/i },
+  { key: 'finish', label: 'Finish', re: /^\s*(finish|colou?r)\s*:/i },
+  { key: 'cct', label: 'CCT', re: /^\s*(cct|colou?r temp[^:]*)\s*:/i, num: true },
+  { key: 'beam', label: 'Beam', re: /^\s*beam[^:]*:/i, num: true },
 ];
 function specValues(p, re) {
   const line = ((p && p.spec_summary) || '').split('\n').find(l => re.test(l));
@@ -545,7 +546,7 @@ function lineGroups(p) {
   for (const sc of SPEC_CHOICES) {
     if (groups.some(g => g.key === sc.key)) continue;
     const vals = specValues(p, sc.re);
-    if (vals.length) groups.push({ key: sc.key, label: sc.label, choices: vals.map(v => ({ code: v.replace(/[^\d.]/g, '') || v, label: v })) });
+    if (vals.length) groups.push({ key: sc.key, label: sc.label, choices: vals.map(v => ({ code: (sc.num && v.replace(/[^\d.]/g, '')) || v, label: v })) });
   }
   return groups;
 }
