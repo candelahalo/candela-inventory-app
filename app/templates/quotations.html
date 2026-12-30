@@ -110,6 +110,7 @@
     <div class="line-items" id="line-items"></div>
     <button type="button" class="btn btn-ghost btn-sm" id="add-line" title="A line typed by hand, or picked from the full list">+ Add line by hand</button>
     <button type="button" class="btn btn-ghost btn-sm" id="add-section" title="A heading over the lines below it, e.g. FRONT END MATERIALS">+ Section</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="short-all" onclick="shortenAll()" title="Lighting lines in the short format: Light · Body · Location">Short descriptions</button>
     <button type="button" class="btn btn-ghost btn-sm" id="add-divisions" title="The standard home automation systems with their items — tick the ones this project takes">+ Automation divisions</button>
     <div class="ad-panel" id="ad-panel" hidden>
       <div class="ad-head"><strong>Home automation divisions</strong> <span class="muted">— tick the ones this project takes. Each comes in as a section with its usual items (qty 1, no brand); unticking one already in the quote removes it.</span></div>
@@ -628,7 +629,9 @@ function applyLineOptions(block) {
   if (!p) return;
   const chosen = lineOptionsChosen(block) || {};
   const groups = lineGroups(p);
-  let lines = block.querySelector('.li-desc').value.split('\n');
+  const desc = block.querySelector('.li-desc');
+  // the long "Key: value" spec behind a short description (a saved short line starts again from the product's spec)
+  let lines = (block.dataset.full || (isShortDesc(desc.value) ? quoteSpec(p.spec_summary) : desc.value)).split('\n');
   for (const g of groups) {
     const c = choiceFor(g, chosen[g.key]);
     if (!c) continue;
@@ -644,10 +647,95 @@ function applyLineOptions(block) {
     lines = lines.filter(l => !/^code\s*:/i.test(l.trim()));
     lines.unshift('Code: ' + code);
   }
-  block.querySelector('.li-desc').value = lines.join('\n').replace(/^\n+|\n+$/g, '');
+  const full = lines.join('\n').replace(/^\n+|\n+$/g, '');
+  if (wantsShort(p)) { block.dataset.full = full; desc.value = shortDesc(full, p, lineLocation(block, desc.value)); }
+  else desc.value = full;
   showLineCode(block);
   applyOptionExtra(block);
   if (typeof recalcMargins === 'function') recalcMargins();
+}
+
+// ---------- Short description: name — brand / Light: … / Body: … / Location: … ----------
+// Lighting lines only; automation keeps its one line, custom lines stay as typed
+function wantsShort(p) { return !!p && !AUTOMATION_CATEGORIES.includes(p.category || ''); }
+function isShortDesc(t) { return /^(light|body)\s*:/im.test(t || '') && /·/.test(t || ''); }
+function setSpecDesc(block, opt) {
+  const desc = block.querySelector('.li-desc'), cat = opt.dataset.category || '';
+  delete block.dataset.full;
+  if (AUTOMATION_CATEGORIES.includes(cat)) { desc.value = oneLine(opt.dataset.spec, opt.textContent.split(' · ')[0]); return; }
+  const p = productsCache.find(x => String(x.id) === opt.value);
+  block.dataset.full = opt.dataset.spec || '';
+  desc.value = shortDesc(block.dataset.full, p, lineLocation(block, desc.value));
+}
+// Rooms (Rooms tab) with a quantity of this line's product; else the Location already on the line
+function lineLocation(block, text) {
+  const id = block.querySelector('.li-product').value;
+  const rooms = [];
+  if (id && typeof matrix !== 'undefined') matrix.floors.forEach(f => (f.rooms || []).forEach(r => {
+    if ((parseInt((r.q || {})[id]) || 0) > 0 && r.name && !rooms.includes(r.name)) rooms.push(r.name);
+  }));
+  if (rooms.length) return rooms.join(', ');
+  const m = (text || '').match(/^\s*location\s*:\s*(.*)$/im);
+  return m ? m[1].trim() : '';
+}
+const SD_KEYS = [
+  ['model', /^model/i], ['brand', /^brand/i], ['code', /^code/i], ['source', /^(light )?source/i],
+  ['watt', /^(wattage|power|system power|watt)/i], ['cct', /^(cct|colou?r temp)/i], ['cri', /^cri/i],
+  ['lm', /^(luminous|lumen|flux|output)/i], ['beam', /^beam/i],
+  ['finish', /^(finish|colou?r)\b/i], ['dim', /^(dimension|size|cut ?out)/i], ['ip', /^ip\b|^ip rating/i],
+  ['ctrl', /^(control|dimming|driver type)/i], ['warranty', /^warranty/i], ['location', /^location/i],
+];
+function shortDesc(full, p, location) {
+  const v = {}, other = [];
+  for (const raw of (full || '').split('\n')) {
+    const l = raw.trim();
+    if (!l) continue;
+    const ci = l.indexOf(':');
+    let key = ci > 0 ? l.slice(0, ci).trim() : '', val = ci > 0 ? l.slice(ci + 1).trim() : l;
+    if (!key) { const m = l.match(/^(CRI|IP)\s*(.*)$/i); if (m) { key = m[1]; val = m[2]; } }
+    const hit = key && SD_KEYS.find(([, re]) => re.test(key));
+    if (hit && val) v[hit[0]] = val.replace(/\.$/, '');
+    else if (l) other.push(l);
+  }
+  const tidy = s => (s || '').replace(/\s*\/\s*/g, '/');
+  const light = [v.watt, v.cct, v.cri && 'CRI' + v.cri.replace(/^cri\s*/i, '').replace(/\s+/g, ''), v.lm, v.beam && 'Beam ' + tidy(v.beam)].filter(Boolean);
+  const dim = v.dim && v.dim.replace(/\s*mm\s*[xX×*]\s*/g, ' × ').replace(/\s*[xX×*]\s*(?=[A-Z]?\d)/g, ' × ');
+  const ip = v.ip && (/^ip/i.test(v.ip) ? v.ip.toUpperCase() : 'IP' + v.ip);
+  const wy = v.warranty && v.warranty.match(/^(\d+)\s*y(ea)?rs?/i);
+  const body = [v.finish, dim, ip, v.ctrl, v.warranty && (wy ? wy[1] + '-yr warranty' : 'Warranty ' + v.warranty)].filter(Boolean);
+  const name = v.model || (p && p.name) || '';
+  const out = [[name, v.brand].filter(Boolean).join(' — ')];
+  if (v.code) out.push('Code: ' + v.code);
+  if (light.length) out.push('Light: ' + light.join(' · '));
+  if (body.length) out.push('Body: ' + body.join(' · '));
+  out.push(...other);
+  const loc = location || v.location;
+  if (loc) out.push('Location: ' + loc);
+  return out.filter(Boolean).join('\n');
+}
+// The rooms changed: the Location line of each short line follows
+function syncLocations() {
+  document.querySelectorAll('#line-items .line-item-block').forEach(b => {
+    const d = b.querySelector('.li-desc');
+    if (!isShortDesc(d.value)) return;
+    const loc = lineLocation(b, '');
+    if (!loc) return;
+    const lines = d.value.split('\n').filter(l => !/^\s*location\s*:/i.test(l));
+    lines.push('Location: ' + loc);
+    if (lines.join('\n') !== d.value) { d.value = lines.join('\n'); fitDesc(d); }
+  });
+}
+// Older quotes: every lighting line to the short format, from the text on the line (hand edits kept)
+function shortenAll() {
+  let n = 0;
+  document.querySelectorAll('#line-items .line-item-block').forEach(b => {
+    const p = lineProduct(b), d = b.querySelector('.li-desc');
+    if (!wantsShort(p) || !d.value.trim() || isShortDesc(d.value)) return;
+    b.dataset.full = d.value;
+    d.value = shortDesc(d.value, p, lineLocation(b, d.value));
+    fitDesc(d); n++;
+  });
+  toast(n ? `${n} line${n > 1 ? 's' : ''} in the short format — press Save to keep` : 'No long descriptions to change');
 }
 
 function lineRow(item) {
@@ -927,7 +1015,7 @@ function addLine(item) {
       priceInput.value = opt.dataset.price;
       block.querySelector('.li-cost').value = opt.dataset.cost || 0;
       block.dataset.extraPrice = 0; block.dataset.extraCost = 0;
-      descArea.value = AUTOMATION_CATEGORIES.includes(opt.dataset.category || '') ? oneLine(opt.dataset.spec, opt.textContent.split(' · ')[0]) : (opt.dataset.spec || '');
+      setSpecDesc(block, opt);
       block.dataset.lineImage = '';  // show the chosen product's photo
       unitInput.value = '';
     }
@@ -965,7 +1053,7 @@ function addLine(item) {
     if (opt) {
       priceInput.value = opt.dataset.price;
       block.querySelector('.li-cost').value = opt.dataset.cost || 0;
-      descArea.value = AUTOMATION_CATEGORIES.includes(opt.dataset.category || '') ? oneLine(opt.dataset.spec, opt.textContent.split(' · ')[0]) : (opt.dataset.spec || '');
+      setSpecDesc(block, opt);
     }
     renderLineOptions(block, null);
     if (block.querySelector('.li-opts-row select[data-key]')) applyLineOptions(block);
@@ -1826,6 +1914,7 @@ function mxApply() {
     if (t > 0 && String(l.block.querySelector('.li-qty').value) !== String(t)) { l.block.querySelector('.li-qty').value = t; n++; }
   });
   if (n) recalcMargins();
+  syncLocations();
 }
 function mxLabel(l, all) {
   const code = l.block.querySelector('.li-type').value.trim();
