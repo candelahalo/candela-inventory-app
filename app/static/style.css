@@ -1716,3 +1716,4 @@ body.q-editing #add-panel .editor-head .status-bar { margin-left: auto; }
 .qp-edit-toggle { margin-left: auto; }
 .qp-editing .qp-grid { max-height: 460px; }
 .qp-edit .qp-edit-del { margin-left: 0; }
+.li-code:empty { display:none; }

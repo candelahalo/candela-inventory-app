@@ -528,6 +528,20 @@ function lineProduct(block) {
 const isRal = v => /^RAL\d+$/i.test(v || '');
 function choiceFor(g, v) { return g.choices.find(c => c.code === v) || (isRal(v) ? g.choices.find(c => c.code === 'RAL') : null); }
 function choiceLabel(c, v) { return c.code === 'RAL' && isRal(v) ? 'RAL ' + v.slice(3) : c.label; }
+// Several beam angles in the spec ("22° / 36° / 45°") become a Beam choice: only the chosen one goes on the quote
+function specBeams(p) {
+  const line = ((p && p.spec_summary) || '').split('\n').find(l => /^\s*beam[^:]*:/i.test(l));
+  if (!line) return [];
+  const vals = line.slice(line.indexOf(':') + 1).split(/\s*(?:\/|,|\||\bor\b)\s*/i).map(v => v.trim()).filter(Boolean);
+  return vals.length > 1 ? vals : [];
+}
+function lineGroups(p) {
+  const groups = (p && p.options && p.options.groups) || [];
+  if (groups.some(g => g.key === 'beam')) return groups;
+  const beams = specBeams(p);
+  if (!beams.length) return groups;
+  return [...groups, { key: 'beam', label: 'Beam', choices: beams.map(b => ({ code: b.replace(/[^\d.]/g, '') || b, label: b })) }];
+}
 function lineOptionsChosen(block) {
   const out = {};
   block.querySelectorAll('.li-opts-row select[data-key]').forEach(s => {
@@ -544,7 +558,7 @@ function lineOptionsChosen(block) {
 function renderLineOptions(block, chosen) {
   const row = block.querySelector('.li-opts-row');
   const p = lineProduct(block);
-  const groups = (p && p.options && p.options.groups) || [];
+  const groups = lineGroups(p);
   const fam = seriesOf(p);
   if (!p || (fam.length < 2 && !groups.length)) { row.style.display = 'none'; row.innerHTML = ''; return; }
   chosen = chosen || {};
@@ -567,7 +581,7 @@ function renderLineOptions(block, chosen) {
 function optionExtra(block) {
   const p = lineProduct(block), chosen = lineOptionsChosen(block) || {};
   let price = 0, cost = 0;
-  for (const g of (p && p.options && p.options.groups) || []) {
+  for (const g of lineGroups(p)) {
     const c = choiceFor(g, chosen[g.key]);
     if (c) { price += c.price || 0; cost += c.cost || 0; }
   }
@@ -605,7 +619,7 @@ function applyLineOptions(block) {
   const p = lineProduct(block);
   if (!p) return;
   const chosen = lineOptionsChosen(block) || {};
-  const groups = (p.options && p.options.groups) || [];
+  const groups = lineGroups(p);
   let lines = block.querySelector('.li-desc').value.split('\n');
   for (const g of groups) {
     const c = choiceFor(g, chosen[g.key]);
