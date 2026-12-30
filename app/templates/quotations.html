@@ -528,19 +528,26 @@ function lineProduct(block) {
 const isRal = v => /^RAL\d+$/i.test(v || '');
 function choiceFor(g, v) { return g.choices.find(c => c.code === v) || (isRal(v) ? g.choices.find(c => c.code === 'RAL') : null); }
 function choiceLabel(c, v) { return c.code === 'RAL' && isRal(v) ? 'RAL ' + v.slice(3) : c.label; }
-// Several beam angles in the spec ("22° / 36° / 45°") become a Beam choice: only the chosen one goes on the quote
-function specBeams(p) {
-  const line = ((p && p.spec_summary) || '').split('\n').find(l => /^\s*beam[^:]*:/i.test(l));
+// Several beam angles or colour temperatures in the spec ("22° / 36° / 45°", "3000K / 4000K")
+// become a choice on the line: only the chosen one goes on the quote
+const SPEC_CHOICES = [
+  { key: 'cct', label: 'CCT', re: /^\s*(cct|colou?r temp[^:]*)\s*:/i },
+  { key: 'beam', label: 'Beam', re: /^\s*beam[^:]*:/i },
+];
+function specValues(p, re) {
+  const line = ((p && p.spec_summary) || '').split('\n').find(l => re.test(l));
   if (!line) return [];
   const vals = line.slice(line.indexOf(':') + 1).split(/\s*(?:\/|,|\||\bor\b)\s*/i).map(v => v.trim()).filter(Boolean);
   return vals.length > 1 ? vals : [];
 }
 function lineGroups(p) {
-  const groups = (p && p.options && p.options.groups) || [];
-  if (groups.some(g => g.key === 'beam')) return groups;
-  const beams = specBeams(p);
-  if (!beams.length) return groups;
-  return [...groups, { key: 'beam', label: 'Beam', choices: beams.map(b => ({ code: b.replace(/[^\d.]/g, '') || b, label: b })) }];
+  const groups = [...((p && p.options && p.options.groups) || [])];
+  for (const sc of SPEC_CHOICES) {
+    if (groups.some(g => g.key === sc.key)) continue;
+    const vals = specValues(p, sc.re);
+    if (vals.length) groups.push({ key: sc.key, label: sc.label, choices: vals.map(v => ({ code: v.replace(/[^\d.]/g, '') || v, label: v })) });
+  }
+  return groups;
 }
 function lineOptionsChosen(block) {
   const out = {};
